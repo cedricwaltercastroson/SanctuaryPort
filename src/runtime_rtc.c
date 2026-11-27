@@ -1,8 +1,16 @@
 /* libSceRtc: calendar time. A tick is one microsecond since 0001-01-01 00:00
  * (proleptic Gregorian), the PS4 convention; the host clock supplies "now"
  * and the host time zone supplies local time. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
+#if defined(SANC_NATIVE_CLOCK_SLICE)
+#include "abi/native_clock_contract.h"
+#else
 #include "runtime.h"
+#define RTC_DEF static ABI
+#define RTC_IMPL(name) name
+#endif
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -19,7 +27,11 @@
 #define TICKS_PER_DAY UINT64_C(86400000000)
 
 typedef struct { uint16_t year, month, day, hour, minute, second; uint32_t microsecond; } DateTime;
+#ifdef __cplusplus
+static_assert(sizeof(DateTime)==16,"OrbisRtcDateTime layout");
+#else
 _Static_assert(sizeof(DateTime)==16,"OrbisRtcDateTime layout");
+#endif
 
 static int leap(int y) { return (y%4==0 && y%100!=0) || y%400==0; }
 static int days_in_month(int y, int m) {
@@ -63,8 +75,12 @@ static void from_tick(uint64_t tick, DateTime *t) {
     t->microsecond=(uint32_t)(us%1000000u);
 }
 static uint64_t now_utc(void) {
+#if defined(SANC_NATIVE_CLOCK_SLICE) && defined(_WIN32)
+    return UNIX_EPOCH_TICKS+sanc_clock_unix_us();
+#else
     struct timespec ts; clock_gettime(CLOCK_REALTIME,&ts);
     return UNIX_EPOCH_TICKS+(uint64_t)ts.tv_sec*1000000u+(uint64_t)ts.tv_nsec/1000u;
+#endif
 }
 /* Offset of local time from UTC at the given UTC tick, in microseconds. */
 static int64_t local_offset(uint64_t utc) {
@@ -78,49 +94,49 @@ static int64_t local_offset(uint64_t utc) {
 #endif
 }
 
-static ABI int32_t rtc_current_local(DateTime *t) {
+RTC_DEF int32_t RTC_IMPL(rtc_current_local)(DateTime *t) {
     if (!t) return ERR_INVALID_POINTER;
     uint64_t utc=now_utc();
     from_tick((uint64_t)((int64_t)utc+local_offset(utc)),t);
     return 0;
 }
-static ABI int32_t rtc_current_clock(DateTime *t, int32_t minutes) {
+RTC_DEF int32_t RTC_IMPL(rtc_current_clock)(DateTime *t, int32_t minutes) {
     if (!t) return ERR_INVALID_POINTER;
     from_tick((uint64_t)((int64_t)now_utc()+(int64_t)minutes*60000000),t);
     return 0;
 }
-static ABI int32_t rtc_current_tick(uint64_t *tick) { if (!tick) return ERR_INVALID_POINTER; *tick=now_utc(); return 0; }
-static ABI int32_t rtc_utc_to_local(const uint64_t *utc, uint64_t *local) {
+RTC_DEF int32_t RTC_IMPL(rtc_current_tick)(uint64_t *tick) { if (!tick) return ERR_INVALID_POINTER; *tick=now_utc(); return 0; }
+RTC_DEF int32_t RTC_IMPL(rtc_utc_to_local)(const uint64_t *utc, uint64_t *local) {
     if (!utc || !local) return ERR_INVALID_POINTER;
     *local=(uint64_t)((int64_t)*utc+local_offset(*utc)); return 0;
 }
-static ABI int32_t rtc_local_to_utc(const uint64_t *local, uint64_t *utc) {
+RTC_DEF int32_t RTC_IMPL(rtc_local_to_utc)(const uint64_t *local, uint64_t *utc) {
     if (!local || !utc) return ERR_INVALID_POINTER;
     *utc=(uint64_t)((int64_t)*local-local_offset(*local)); return 0;
 }
-static ABI int32_t rtc_day_of_week(int32_t year, int32_t month, int32_t day) {
+RTC_DEF int32_t RTC_IMPL(rtc_day_of_week)(int32_t year, int32_t month, int32_t day) {
     if (year<1 || year>9999) return ERR_INVALID_YEAR;
     if (month<1 || month>12) return ERR_INVALID_MONTH;
     if (day<1 || day>days_in_month(year,month)) return ERR_INVALID_DAY;
     return (int32_t)((days_from_civil(year,month,day)+1)%7); /* 0001-01-01 was a Monday */
 }
-static ABI int32_t rtc_get_tick(const DateTime *t, uint64_t *tick) {
+RTC_DEF int32_t RTC_IMPL(rtc_get_tick)(const DateTime *t, uint64_t *tick) {
     if (!t || !tick) return ERR_INVALID_POINTER;
     int32_t e=validate(t);
     if (e) return e;
     *tick=to_tick(t); return 0;
 }
-static ABI int32_t rtc_set_tick(DateTime *t, const uint64_t *tick) {
+RTC_DEF int32_t RTC_IMPL(rtc_set_tick)(DateTime *t, const uint64_t *tick) {
     if (!t || !tick) return ERR_INVALID_POINTER;
     from_tick(*tick,t); return 0;
 }
-static ABI uint32_t rtc_tick_resolution(void) { return 1000000; }
-static ABI int32_t rtc_set_time_t(DateTime *t, int64_t seconds) {
+RTC_DEF uint32_t RTC_IMPL(rtc_tick_resolution)(void) { return 1000000; }
+RTC_DEF int32_t RTC_IMPL(rtc_set_time_t)(DateTime *t, int64_t seconds) {
     if (!t) return ERR_INVALID_POINTER;
     if (seconds<0) return (int32_t)0x80B50003; /* INVALID_VALUE */
     from_tick(UNIX_EPOCH_TICKS+(uint64_t)seconds*1000000u,t); return 0;
 }
-static ABI int32_t rtc_get_time_t(const DateTime *t, int64_t *seconds) {
+RTC_DEF int32_t RTC_IMPL(rtc_get_time_t)(const DateTime *t, int64_t *seconds) {
     if (!t || !seconds) return ERR_INVALID_POINTER;
     int32_t e=validate(t);
     if (e) return e;
@@ -128,7 +144,7 @@ static ABI int32_t rtc_get_time_t(const DateTime *t, int64_t *seconds) {
     *seconds=tick<UNIX_EPOCH_TICKS ? 0 : (int64_t)((tick-UNIX_EPOCH_TICKS)/1000000); return 0;
 }
 /* "Wed, 25 Sep 2026 12:00:00 +0300" for the given UTC tick (NULL = now) in local time. */
-static ABI int32_t rtc_rfc2822_local(char *out, const uint64_t *utc_tick) {
+RTC_DEF int32_t RTC_IMPL(rtc_rfc2822_local)(char *out, const uint64_t *utc_tick) {
     if (!out) return ERR_INVALID_POINTER;
     uint64_t utc=utc_tick ? *utc_tick : now_utc();
     int64_t offset=local_offset(utc);
@@ -137,7 +153,7 @@ static ABI int32_t rtc_rfc2822_local(char *out, const uint64_t *utc_tick) {
     static const char *months[]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
     int64_t minutes=offset/60000000;
     char text[64];
-    snprintf(text,sizeof(text),"%s, %02u %s %04u %02u:%02u:%02u %c%02d%02d",days[rtc_day_of_week(t.year,t.month,t.day)],t.day,
+    snprintf(text,sizeof(text),"%s, %02u %s %04u %02u:%02u:%02u %c%02d%02d",days[RTC_IMPL(rtc_day_of_week)(t.year,t.month,t.day)],t.day,
              months[t.month-1],t.year,t.hour,t.minute,t.second,minutes<0 ? '-' : '+',
              (int)((minutes<0 ? -minutes : minutes)/60),(int)((minutes<0 ? -minutes : minutes)%60));
     memcpy(out,text,strlen(text)+1); /* 31 characters + NUL, the SDK's buffer size */
@@ -145,7 +161,7 @@ static ABI int32_t rtc_rfc2822_local(char *out, const uint64_t *utc_tick) {
 }
 /* "2026-09-25T12:00:00.00+03:00" (hundredths of a second; "Z" for UTC) for the given UTC tick
  * (NULL = now) in local time. */
-static ABI int32_t rtc_rfc3339_local(char *out, const uint64_t *utc_tick) {
+RTC_DEF int32_t RTC_IMPL(rtc_rfc3339_local)(char *out, const uint64_t *utc_tick) {
     if (!out) return ERR_INVALID_POINTER;
     uint64_t utc=utc_tick ? *utc_tick : now_utc();
     int64_t offset=local_offset(utc), minutes=offset/60000000, size=minutes<0 ? -minutes : minutes;
@@ -158,21 +174,21 @@ static ABI int32_t rtc_rfc3339_local(char *out, const uint64_t *utc_tick) {
     memcpy(out,text,strlen(text)+1);
     return 0;
 }
-static ABI int32_t rtc_add_ticks(uint64_t *out, const uint64_t *tick, int64_t add) {
+RTC_DEF int32_t RTC_IMPL(rtc_add_ticks)(uint64_t *out, const uint64_t *tick, int64_t add) {
     if (!out || !tick) return ERR_INVALID_POINTER;
     *out=*tick+(uint64_t)add; return 0;
 }
-static ABI int32_t rtc_add_seconds(uint64_t *out, const uint64_t *tick, int64_t add) { return rtc_add_ticks(out,tick,add*1000000); }
+RTC_DEF int32_t RTC_IMPL(rtc_add_seconds)(uint64_t *out, const uint64_t *tick, int64_t add) { return RTC_IMPL(rtc_add_ticks)(out,tick,add*1000000); }
 
 /* Win32 FILETIME: 100 ns intervals since 1601-01-01; the tick of 1601-01-01 is 584388 days. */
 #define FILETIME_EPOCH_TICKS (UINT64_C(584388)*TICKS_PER_DAY)
 /* The SDK's sceRtcSetWin32FileTime/sceRtcGetWin32FileTime take a SceRtcDateTime, not a tick
  * (Diablo III converts dates with them; a tick here made every time invalid). */
-static ABI int32_t rtc_set_win32_filetime(DateTime *t, uint64_t filetime) {
+RTC_DEF int32_t RTC_IMPL(rtc_set_win32_filetime)(DateTime *t, uint64_t filetime) {
     if (!t) return ERR_INVALID_POINTER;
     from_tick(filetime/10+FILETIME_EPOCH_TICKS,t); return 0;
 }
-static ABI int32_t rtc_get_win32_filetime(const DateTime *t, uint64_t *filetime) {
+RTC_DEF int32_t RTC_IMPL(rtc_get_win32_filetime)(const DateTime *t, uint64_t *filetime) {
     if (!t || !filetime) return ERR_INVALID_POINTER;
     int32_t e=validate(t);
     if (e) return e;
@@ -181,7 +197,7 @@ static ABI int32_t rtc_get_win32_filetime(const DateTime *t, uint64_t *filetime)
     *filetime=(tick-FILETIME_EPOCH_TICKS)*10; return 0;
 }
 /* sceRtcParseDateTime(tick*, text): "YYYY-MM-DD[T ]hh:mm:ss[.frac][Z|+hh:mm]" (UTC result). */
-static ABI int32_t rtc_parse_date_time(uint64_t *tick, const char *text) {
+RTC_DEF int32_t RTC_IMPL(rtc_parse_date_time)(uint64_t *tick, const char *text) {
     if (!tick || !text) return ERR_INVALID_POINTER;
     int y,mo,d,h=0,mi=0,s=0,n=0; char sep=0;
     if (sscanf(text,"%d-%d-%d%c%d:%d:%d%n",&y,&mo,&d,&sep,&h,&mi,&s,&n)<3) return (int32_t)0x80B50012;
@@ -200,6 +216,19 @@ static ABI int32_t rtc_parse_date_time(uint64_t *tick, const char *text) {
     *tick=value; return 0;
 }
 
+#if defined(SANC_NATIVE_CLOCK_SLICE)
+#define SANC_RTC_EXPORT(symbol, entry) {symbol, (uintptr_t)sanc_guest_##entry},
+static const struct { const char *symbol; uintptr_t entry; } native_rtc_exports[]={
+#include "abi/rtc_exports.inc"
+};
+#undef SANC_RTC_EXPORT
+extern "C" uintptr_t sanc_native_rtc_symbol(const char *symbol) {
+    if (!symbol) return 0;
+    for (const auto &entry : native_rtc_exports)
+        if (!strcmp(symbol,entry.symbol)) return entry.entry;
+    return 0;
+}
+#else
 static const RuntimeExport exports[]={
     {"sceRtcSetWin32FileTime",rtc_set_win32_filetime}, {"sceRtcGetWin32FileTime",rtc_get_win32_filetime},
     {"sceRtcParseDateTime",rtc_parse_date_time},
@@ -213,3 +242,6 @@ static const RuntimeExport exports[]={
     {"sceRtcTickAddTicks",rtc_add_ticks}, {"sceRtcTickAddSeconds",rtc_add_seconds},
 };
 uintptr_t runtime_rtc_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
+#endif
+#undef RTC_DEF
+#undef RTC_IMPL

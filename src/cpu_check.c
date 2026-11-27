@@ -1,14 +1,30 @@
 #include "cpu_check.h"
+#if defined(_MSC_VER)
+#include <intrin.h>
+#else
 #include <cpuid.h>
+#endif
 #include <stdio.h>
 
 CpuFeatureWords cpu_feature_words(void) {
     CpuFeatureWords words = {0, 0, 0};
+#if defined(_MSC_VER)
+    int regs[4];
+    __cpuid(regs, 0);
+    const unsigned max_basic = (unsigned)regs[0];
+    if (max_basic >= 1) { __cpuid(regs, 1); words.leaf1_ecx = (uint32_t)regs[2]; }
+    if (max_basic >= 7) { __cpuidex(regs, 7, 0); words.leaf7_ebx = (uint32_t)regs[1]; }
+    __cpuid(regs, (int)UINT32_C(0x80000000));
+    if ((unsigned)regs[0] >= UINT32_C(0x80000001)) {
+        __cpuid(regs, (int)UINT32_C(0x80000001)); words.ext1_ecx = (uint32_t)regs[2];
+    }
+#else
     unsigned a = 0, b = 0, c = 0, d = 0;
     if (__get_cpuid(1, &a, &b, &c, &d)) words.leaf1_ecx = c;
     if (__get_cpuid_count(7, 0, &a, &b, &c, &d)) words.leaf7_ebx = b;
     if (__get_cpuid(0x80000001, &a, &b, &c, &d)) words.ext1_ecx = c;
     (void)a; (void)d;
+#endif
     return words;
 }
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SanctuaryPortMSVCPreflight LANGUAGES CXX ASM_MASM)
+project(SanctuaryPortMSVCPreflight LANGUAGES C CXX ASM_MASM)
 
 # Isolated experiment. Do not add this directory to the production build.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR
@@ -95,3 +95,50 @@ foreach(fixture IN ITEMS bad-module bad-offset bad-size recursive)
         "-DDIAGNOSTIC=${diagnostic}" -P "${CMAKE_CURRENT_LIST_DIR}/expect_exit.cmake")
     set_tests_properties(msvc-sync-${fixture} PROPERTIES TIMEOUT 15)
 endforeach()
+
+# Common scalar bridge include, used by the unchanged v0.7.6.3–5 targets.
+foreach(target IN ITEMS msvc-runtime-abi msvc-runtime-process msvc-runtime-sync)
+    target_include_directories(${target} PRIVATE "${UPSTREAM}/src/abi")
+    target_compile_options(${target} PRIVATE "$<$<COMPILE_LANGUAGE:ASM_MASM>:/I${UPSTREAM}/src/abi>")
+endforeach()
+
+# v0.8.0 migration candidate: real Windows helper, RTC and time source files.
+add_library(sanc-native-win-core STATIC
+    "${UPSTREAM}/src/compat_win.c"
+    "${UPSTREAM}/src/abi/native_recovery.asm")
+set_target_properties(sanc-native-win-core PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_definitions(sanc-native-win-core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(sanc-native-win-core PUBLIC bcrypt)
+
+add_executable(msvc-runtime-clock
+    "${UPSTREAM}/src/abi/native_memory_slice.cpp"
+    "${UPSTREAM}/src/abi/memory_bridge.asm"
+    "${UPSTREAM}/src/abi/native_clock_slice.cpp"
+    "${UPSTREAM}/src/abi/clock_bridge.asm"
+    "${UPSTREAM}/src/runtime_rtc.c" "${UPSTREAM}/src/runtime_time.c"
+    runtime_clock_test.cpp runtime_abi_guest.asm)
+# CMake compiles these two shared C source files as C++ only for the native slice.
+set_source_files_properties("${UPSTREAM}/src/runtime_rtc.c" "${UPSTREAM}/src/runtime_time.c"
+    PROPERTIES LANGUAGE CXX)
+target_compile_definitions(msvc-runtime-clock PRIVATE SANC_NATIVE_CLOCK_SLICE=1 _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX)
+target_include_directories(msvc-runtime-clock PRIVATE "${UPSTREAM}/src/abi")
+target_compile_options(msvc-runtime-clock PRIVATE "$<$<COMPILE_LANGUAGE:ASM_MASM>:/I${UPSTREAM}/src/abi>")
+target_link_libraries(msvc-runtime-clock PRIVATE sanc-native-win-core)
+foreach(fixture IN ITEMS resolver calendar filetime clock)
+    add_test(NAME msvc-clock-${fixture} COMMAND msvc-runtime-clock ${fixture})
+endforeach()
+
+add_executable(msvc-runtime-recovery runtime_recovery_test.cpp runtime_recovery_guest.asm)
+target_include_directories(msvc-runtime-recovery PRIVATE "${UPSTREAM}/src")
+target_compile_definitions(msvc-runtime-recovery PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_link_libraries(msvc-runtime-recovery PRIVATE sanc-native-win-core)
+foreach(fixture IN ITEMS roundtrip threads registers teb veh)
+    add_test(NAME msvc-recovery-${fixture} COMMAND msvc-runtime-recovery ${fixture})
+    set_tests_properties(msvc-recovery-${fixture} PROPERTIES TIMEOUT 30)
+endforeach()
+
+# Exercise the same CPUID source and upstream assertions under the native toolchain.
+add_executable(msvc-cpu-check "${UPSTREAM}/tests/test_cpu_check.c")
+set_target_properties(msvc-cpu-check PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_options(msvc-cpu-check PRIVATE /UNDEBUG)
+add_test(NAME msvc-cpu-check COMMAND msvc-cpu-check)

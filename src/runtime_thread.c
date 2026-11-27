@@ -17,6 +17,7 @@
 #include <unistd.h>
 #ifdef _WIN32
 #include <windows.h>
+#include "abi/win_guest_tls.h"
 #else
 #include <sys/syscall.h>
 #include <sys/mman.h>
@@ -69,18 +70,8 @@ void runtime_set_main_tls(const void *data,uint64_t filesz,uint64_t memsz,uint64
 static uint64_t tls_offset(void) { return (tls_memsz+tls_align-1)&~(tls_align-1); }
 #ifdef _WIN32
 /* TEB TlsSlots[64] start at gs:0x1480; slots 64+ live elsewhere and cannot be used. */
-static DWORD tls_slot=TLS_OUT_OF_INDEXES;
-uint32_t runtime_thread_tcb_offset(void) {
-    if (tls_slot==TLS_OUT_OF_INDEXES) {
-        tls_slot=TlsAlloc();
-        if (tls_slot>=64) { fprintf(stderr,"STOP: no TEB TLS slot below 64 (got %lu)\n",tls_slot); exit(21); }
-    }
-    return 0x1480+8*(uint32_t)tls_slot;
-}
-static void set_gs(void *base) {
-    runtime_thread_tcb_offset();
-    if (!TlsSetValue(tls_slot,base)) { fprintf(stderr,"STOP: TlsSetValue failed (%lu)\n",GetLastError()); exit(21); }
-}
+uint32_t runtime_thread_tcb_offset(void) { return sanc_guest_tcb_offset(); }
+static void set_gs(void *base) { sanc_guest_tcb_set(base); }
 #define tls_block_alloc(size) _aligned_malloc(size,64)
 #else
 static void set_gs(void *base) {

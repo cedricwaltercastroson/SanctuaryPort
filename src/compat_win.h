@@ -13,7 +13,15 @@
 #include <fcntl.h>
 #include <io.h>
 #include <direct.h>
+#if !defined(_MSC_VER)
 #include <unistd.h>
+#else
+#include <BaseTsd.h>
+#ifndef _SSIZE_T_DEFINED
+typedef SSIZE_T ssize_t;
+#define _SSIZE_T_DEFINED
+#endif
+#endif
 #include <sys/types.h>
 #include <sys/stat.h>
 
@@ -49,6 +57,9 @@
 static inline int compat_mkdir(const char *path, int mode) { (void)mode; return _mkdir(path); }
 #define mkdir(path, mode) compat_mkdir(path, mode)
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 /* pread/pwrite on CRT descriptors: positioned I/O that leaves the file offset unchanged. */
 ssize_t compat_pread(int fd, void *buffer, size_t size, int64_t offset);
 ssize_t compat_pwrite(int fd, const void *buffer, size_t size, int64_t offset);
@@ -76,7 +87,16 @@ int compat_cpu_times(int who, int64_t *user_us, int64_t *kernel_us);
  * Win64 callee-saved register, xmm6-15 included. clang's __builtin_longjmp restores a wrong
  * frame pointer on Win64. sanctuary_longjmp may also be entered from the exception handler. */
 typedef unsigned long long sanctuary_jmp_buf[32];
+#if defined(_MSC_VER) && !defined(__clang__)
+/* MSVC cannot model a custom returns-twice function. Only the MASM callback
+ * boundary may capture this buffer; native C/C++ must not call sanctuary_setjmp. */
+__declspec(noreturn) void sanctuary_longjmp(sanctuary_jmp_buf buffer, int value);
+#else
 __attribute__((returns_twice)) int sanctuary_setjmp(sanctuary_jmp_buf buffer);
 __attribute__((noreturn)) void sanctuary_longjmp(sanctuary_jmp_buf buffer, int value);
+#endif
+#ifdef __cplusplus
+}
+#endif
 #endif
 #endif

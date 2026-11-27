@@ -6,6 +6,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include "runtime.h"
+#include "abi/win_recovery.h"
 #include "cpu_check.h"
 #include "isa_rewrite.h"
 #include "gpu/sanctuarygpu.h"
@@ -318,11 +319,7 @@ static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
              * in sanctuary_longjmp, outside the exception dispatcher, back at its recovery point. */
             unsigned long long *buffer=*runtime_fault_recover;
             runtime_fault_recover=NULL;
-            CONTEXT *c=info->ContextRecord;
-            c->Rsp=((c->Rsp-128)&~(DWORD64)15)-40;
-            c->Rcx=(DWORD64)(uintptr_t)buffer;
-            c->Rdx=1;
-            c->Rip=(DWORD64)(uintptr_t)sanctuary_longjmp;
+            sanc_redirect_recovery(info->ContextRecord,buffer,(uintptr_t)sanctuary_longjmp);
             return EXCEPTION_CONTINUE_EXECUTION;
         }
     }

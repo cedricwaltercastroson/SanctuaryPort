@@ -1,0 +1,23 @@
+; SPDX-License-Identifier: GPL-2.0-only
+.code
+include scalar_bridge.inc
+SANC_SCALAR_BRIDGE sanc_guest_rtc_current_local, sanc_host_rtc_current_local, 1
+SANC_SCALAR_BRIDGE sanc_guest_rtc_current_clock, sanc_host_rtc_current_clock, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_current_tick, sanc_host_rtc_current_tick, 1
+SANC_SCALAR_BRIDGE sanc_guest_rtc_utc_to_local, sanc_host_rtc_utc_to_local, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_local_to_utc, sanc_host_rtc_local_to_utc, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_day_of_week, sanc_host_rtc_day_of_week, 3
+SANC_SCALAR_BRIDGE sanc_guest_rtc_get_tick, sanc_host_rtc_get_tick, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_set_tick, sanc_host_rtc_set_tick, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_tick_resolution, sanc_host_rtc_tick_resolution, 0
+SANC_SCALAR_BRIDGE sanc_guest_rtc_set_time_t, sanc_host_rtc_set_time_t, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_get_time_t, sanc_host_rtc_get_time_t, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_rfc2822_local, sanc_host_rtc_rfc2822_local, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_rfc3339_local, sanc_host_rtc_rfc3339_local, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_add_ticks, sanc_host_rtc_add_ticks, 3
+SANC_SCALAR_BRIDGE sanc_guest_rtc_add_seconds, sanc_host_rtc_add_seconds, 3
+SANC_SCALAR_BRIDGE sanc_guest_rtc_set_win32_filetime, sanc_host_rtc_set_win32_filetime, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_get_win32_filetime, sanc_host_rtc_get_win32_filetime, 2
+SANC_SCALAR_BRIDGE sanc_guest_rtc_parse_date_time, sanc_host_rtc_parse_date_time, 2
+SANC_SCALAR_BRIDGE sanc_guest_gettimeofday, sanc_host_gettimeofday, 2
+END

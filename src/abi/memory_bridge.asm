@@ -3,30 +3,7 @@
 ; SysV integer args: RDI, RSI, RDX, RCX. Windows: RCX, RDX, R8, R9.
 ; Each bridge reserves 32 bytes shadow space and aligns RSP before the call.
 .code
-SANC_SCALAR_BRIDGE MACRO guest_name, host_name, arg_count
-    EXTERN host_name:PROC
-    PUBLIC guest_name
-    guest_name PROC FRAME
-        sub rsp, 40
-        .allocstack 40
-        .endprolog
-        IF arg_count GE 4
-            mov r9, rcx
-        ENDIF
-        IF arg_count GE 3
-            mov r8, rdx
-        ENDIF
-        IF arg_count GE 2
-            mov rdx, rsi
-        ENDIF
-        IF arg_count GE 1
-            mov rcx, rdi
-        ENDIF
-        call host_name
-        add rsp, 40
-        ret
-    guest_name ENDP
-ENDM
+include scalar_bridge.inc
 
 SANC_SCALAR_BRIDGE sanc_guest_memset, sanc_host_memset, 3
 SANC_SCALAR_BRIDGE sanc_guest_memcpy, sanc_host_memcpy, 3

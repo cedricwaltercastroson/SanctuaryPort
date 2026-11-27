@@ -11,6 +11,7 @@
 
 /* sanctuary_jmp_buf: rbx rbp rdi rsi r12-r15 (0-56), rsp after return (64), return address (72),
  * xmm6-15 (80-239), mxcsr (240), x87 control word (244). */
+#if !defined(_MSC_VER) || defined(__clang__)
 __asm__(".text\n"
         ".globl sanctuary_setjmp\n"
         ".def sanctuary_setjmp; .scl 2; .type 32; .endef\n"
@@ -34,6 +35,7 @@ __asm__(".text\n"
         "    movups 176(%rcx),%xmm12\n    movups 192(%rcx),%xmm13\n    movups 208(%rcx),%xmm14\n"
         "    movups 224(%rcx),%xmm15\n    ldmxcsr 240(%rcx)\n    fldcw 244(%rcx)\n"
         "    mov 64(%rcx),%rsp\n    jmp *72(%rcx)\n");
+#endif
 
 int compat_errno_from_win32(unsigned long error) {
     switch (error) {
@@ -109,7 +111,11 @@ int compat_random(void *buffer, size_t size) {
 }
 
 /* One high-resolution timer per thread (Windows 10 1803+); a plain waitable timer before. */
+#if defined(_MSC_VER) && !defined(__clang__)
+static __declspec(thread) HANDLE sleep_timer;
+#else
 static __thread HANDLE sleep_timer;
+#endif
 void compat_sleep_ns(uint64_t ns) {
     if (!ns) { SwitchToThread(); return; }
     if (!sleep_timer) {
