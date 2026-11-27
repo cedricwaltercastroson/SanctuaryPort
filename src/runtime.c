@@ -1,6 +1,7 @@
 /* Narrow, explicit PS4 libc contracts. No automatic success stubs. */
 #define _CRT_RAND_S
 #include "runtime.h"
+#include "abi/guest_callbacks.h"
 #include "gpu/sanctuarygpu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,15 +25,7 @@ static _Atomic size_t memory_calls;
 #define TLS_MODULES 8
 static struct { const void *data; uint64_t filesz, memsz; } tls_modules[TLS_MODULES];
 static _Thread_local unsigned char *tls_blocks[TLS_MODULES];
-static void *process_param;
-void runtime_set_procparam(void *param) { process_param=param; }
-static ABI void *guest_procparam(void) { return process_param; }
-static void **application_heap_api;
-static ABI void guest_set_heap_api(void **api) {
-    application_heap_api=api;
-    puts("Runtime: application heap API registered");
-}
-void **runtime_application_heap_api(void) { return application_heap_api; }
+#include "abi/process_imports.h"
 void runtime_set_module_tls(uint64_t module, const void *data, uint64_t filesz, uint64_t memsz) {
     if (module<2 || module>=TLS_MODULES) { fputs("STOP: unsupported TLS module id\n",stderr); exit(21); }
     tls_modules[module].data=data; tls_modules[module].filesz=filesz; tls_modules[module].memsz=memsz;
@@ -89,11 +82,6 @@ void runtime_report(void) {
     if (report_hook) report_hook();
 }
 void runtime_set_report_hook(void (*hook)(void)) { report_hook = hook; }
-static ABI void init_env(void) {
-    /* prepare.py verified the supplied libc export consists of exactly C3. */
-    ++calls_init;
-    puts("Runtime: _init_env returned (verified libc implementation: RET)");
-}
 static pthread_mutex_t handler_lock = PTHREAD_MUTEX_INITIALIZER;
 static int register_handler(ExitHandler value) {
     pthread_mutex_lock(&handler_lock);
@@ -127,8 +115,8 @@ void runtime_finalize(void *dso) {
         if (!i) { pthread_mutex_unlock(&handler_lock); return; }
         ExitHandler handler = handlers[i-1]; handlers[i-1].active = 0;
         pthread_mutex_unlock(&handler_lock);
-        if (handler.with_arg) handler.callback.with_arg(handler.argument);
-        else handler.callback.plain();
+        if (handler.with_arg) SANC_CALL_ARG(handler.callback.with_arg, handler.argument);
+        else SANC_CALL_PLAIN(handler.callback.plain);
     }
 }
 static ABI void guest_finalize(void *dso) { runtime_finalize(dso); }
@@ -165,19 +153,9 @@ static ABI __attribute__((noreturn)) void stack_fail(void) {
     fputs("STOP: guest stack protector detected corruption\n", stderr);
     exit(22);
 }
-static ABI void *guest_memset(void *dst, int value, size_t size) {
-    atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed); return memset(dst, value, size);
-}
-static ABI void *guest_memcpy(void *dst, const void *src, size_t size) {
-    atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed); return memcpy(dst, src, size);
-}
-static ABI void *guest_memmove(void *dst, const void *src, size_t size) {
-    atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed); return memmove(dst, src, size);
-}
-static ABI int guest_memcmp(const void *a, const void *b, size_t size) {
-    atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed); return memcmp(a, b, size);
-}
-static ABI size_t guest_strlen(const char *text) { return strlen(text); }
+#define SANC_MEMORY_COUNT() atomic_fetch_add_explicit(&memory_calls,1,memory_order_relaxed)
+#include "abi/memory_imports.h"
+#undef SANC_MEMORY_COUNT
 static ABI __attribute__((noreturn)) void guest_libc_exit(int status) {
     printf("Runtime: guest requested exit(%d)\n", status);
     runtime_finalize(NULL);
@@ -205,7 +183,8 @@ uintptr_t runtime_resolve(const char *name, int is_data) {
         return 0;
     }
     /* Exact imports; the suffix is the exporting library. */
-    if (!strcmp(name, "bzQExy189ZI#libc")) return (uintptr_t)init_env;
+    uintptr_t process = sanc_process_import(name);
+    if (process) return process;
     if (!strcmp(name, "8G2LB+A3rzg#libc")) return (uintptr_t)guest_atexit;
     if (!strcmp(name, "tsvEmnenz48#libc")) return (uintptr_t)guest_cxa_atexit;
     if (!strcmp(name, "uMei1W9uyNo#libc")) return (uintptr_t)guest_libc_exit;
@@ -215,14 +194,9 @@ uintptr_t runtime_resolve(const char *name, int is_data) {
     if (!strcmp(name, "9rAeANT2tyE#libc")) return (uintptr_t)guard_release;
     if (!strcmp(name, "2emaaluWzUw#libc")) return (uintptr_t)guard_abort;
     if (!strcmp(name, "Ou3iL1abvng#libkernel")) return (uintptr_t)stack_fail;
-    if (!strcmp(name, "8zTFvBIAIN8#libc")) return (uintptr_t)guest_memset;
-    if (!strcmp(name, "Q3VBxCXhUHs#libc")) return (uintptr_t)guest_memcpy;
-    if (!strcmp(name, "+P6FRGH4LfA#libc")) return (uintptr_t)guest_memmove;
-    if (!strcmp(name, "DfivPArhucg#libc")) return (uintptr_t)guest_memcmp;
-    if (!strcmp(name, "j4ViWNHEgww#libc")) return (uintptr_t)guest_strlen;
+    uintptr_t libc_memory = sanc_memory_import(name);
+    if (libc_memory) return libc_memory;
     if (!strcmp(name, "vNe1w4diLCs#libkernel")) return (uintptr_t)guest_tls_get_addr;
-    if (!strcmp(name, "959qrazPIrg#libkernel")) return (uintptr_t)guest_procparam;
-    if (!strcmp(name, "p5EcQeEeJAE#libkernel")) return (uintptr_t)guest_set_heap_api;
     uintptr_t mutex = runtime_mutex_resolve(name);
     if (mutex) return mutex;
     uintptr_t thread = runtime_thread_resolve(name);
