@@ -36,6 +36,10 @@ SANC_SCALAR_BRIDGE sanc_guest_strlen, sanc_host_strlen, 1
 SANC_SCALAR_BRIDGE sanc_guest_procparam, sanc_host_procparam, 0
 SANC_SCALAR_BRIDGE sanc_guest_set_heap_api, sanc_host_set_heap_api, 1
 SANC_SCALAR_BRIDGE sanc_guest_init_env, sanc_host_init_env, 0
+SANC_SCALAR_BRIDGE sanc_guest_tls_get_addr, sanc_host_tls_get_addr, 1
+SANC_SCALAR_BRIDGE sanc_guest_guard_acquire, sanc_host_guard_acquire, 1
+SANC_SCALAR_BRIDGE sanc_guest_guard_release, sanc_host_guard_release, 1
+SANC_SCALAR_BRIDGE sanc_guest_guard_abort, sanc_host_guard_abort, 1
 
 PUBLIC sanc_call_guest_void0
 sanc_call_guest_void0 PROC FRAME

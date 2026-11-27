@@ -21,28 +21,8 @@ static uint64_t capabilities;
 static _Atomic size_t guards_acquired, guards_released;
 static uint64_t stack_canary;
 static _Atomic size_t memory_calls;
-/* Dynamic TLS of linked modules: module IDs 2..7 (1 is the eboot's static TLS). */
-#define TLS_MODULES 8
-static struct { const void *data; uint64_t filesz, memsz; } tls_modules[TLS_MODULES];
-static _Thread_local unsigned char *tls_blocks[TLS_MODULES];
+#include "abi/tls_imports.h"
 #include "abi/process_imports.h"
-void runtime_set_module_tls(uint64_t module, const void *data, uint64_t filesz, uint64_t memsz) {
-    if (module<2 || module>=TLS_MODULES) { fputs("STOP: unsupported TLS module id\n",stderr); exit(21); }
-    tls_modules[module].data=data; tls_modules[module].filesz=filesz; tls_modules[module].memsz=memsz;
-}
-void runtime_set_libc_tls(const void *data, uint64_t filesz, uint64_t memsz) { runtime_set_module_tls(2,data,filesz,memsz); }
-static ABI void *guest_tls_get_addr(const uint64_t *index) {
-    if (!index || index[0]<2 || index[0]>=TLS_MODULES || !tls_modules[index[0]].data || index[1]>=tls_modules[index[0]].memsz) {
-        fputs("STOP: unsupported TLS module/offset\n",stderr); exit(21);
-    }
-    unsigned char **block=&tls_blocks[index[0]];
-    if (!*block) {
-        *block=calloc(1,tls_modules[index[0]].memsz);
-        if (!*block) { fputs("Cannot allocate module TLS\n",stderr); exit(1); }
-        memcpy(*block,tls_modules[index[0]].data,tls_modules[index[0]].filesz);
-    }
-    return *block+index[1];
-}
 
 void runtime_start(uint64_t flags) {
     capabilities = flags;
@@ -120,35 +100,7 @@ void runtime_finalize(void *dso) {
     }
 }
 static ABI void guest_finalize(void *dso) { runtime_finalize(dso); }
-static _Atomic uint32_t next_guard_owner=1;
-static _Thread_local uint32_t guard_owner;
-static ABI int guard_acquire(uint64_t *guard) {
-    _Atomic uint64_t *state = (_Atomic uint64_t *)guard;
-    /* Dump libc uses the low byte for completion and the dword at +4 as lock.
-       The lock word holds a per-thread owner tag so recursion is detectable. */
-    if (!guard_owner) guard_owner = atomic_fetch_add(&next_guard_owner, 1);
-    for (;;) {
-        uint64_t expected = 0;
-        if (atomic_load_explicit(state, memory_order_acquire) & 1) return 0;
-        if (atomic_compare_exchange_strong_explicit(state, &expected, (uint64_t)guard_owner << 32,
-                                                    memory_order_acq_rel, memory_order_acquire)) break;
-        if (expected & 1) return 0;
-        if ((uint32_t)(expected >> 32) == guard_owner) {
-            fputs("STOP: recursive/concurrent static initialization is not supported yet\n", stderr);
-            exit(21);
-        }
-        sched_yield(); /* another thread is running the initializer */
-    }
-    atomic_fetch_add(&guards_acquired, 1);
-    return 1;
-}
-static ABI void guard_release(uint64_t *guard) {
-    atomic_store_explicit((_Atomic uint64_t *)guard, 1, memory_order_release);
-    atomic_fetch_add(&guards_released, 1);
-}
-static ABI void guard_abort(uint64_t *guard) {
-    atomic_fetch_and_explicit((_Atomic uint64_t *)guard, UINT64_C(0xffffffff), memory_order_release);
-}
+#include "abi/guard_imports.h"
 static ABI __attribute__((noreturn)) void stack_fail(void) {
     fputs("STOP: guest stack protector detected corruption\n", stderr);
     exit(22);
@@ -190,13 +142,13 @@ uintptr_t runtime_resolve(const char *name, int is_data) {
     if (!strcmp(name, "uMei1W9uyNo#libc")) return (uintptr_t)guest_libc_exit;
     /* Not imported by the current eboot, exposed for ABI tests/future use. */
     if (!strcmp(name, "H2e8t5ScQGc#libc")) return (uintptr_t)guest_finalize;
-    if (!strcmp(name, "3GPpjQdAMTw#libc")) return (uintptr_t)guard_acquire;
-    if (!strcmp(name, "9rAeANT2tyE#libc")) return (uintptr_t)guard_release;
-    if (!strcmp(name, "2emaaluWzUw#libc")) return (uintptr_t)guard_abort;
+    uintptr_t guard = sanc_guard_import(name);
+    if (guard) return guard;
     if (!strcmp(name, "Ou3iL1abvng#libkernel")) return (uintptr_t)stack_fail;
     uintptr_t libc_memory = sanc_memory_import(name);
     if (libc_memory) return libc_memory;
-    if (!strcmp(name, "vNe1w4diLCs#libkernel")) return (uintptr_t)guest_tls_get_addr;
+    uintptr_t tls = sanc_tls_import(name);
+    if (tls) return tls;
     uintptr_t mutex = runtime_mutex_resolve(name);
     if (mutex) return mutex;
     uintptr_t thread = runtime_thread_resolve(name);

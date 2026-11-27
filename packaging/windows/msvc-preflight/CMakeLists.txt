@@ -71,3 +71,27 @@ target_compile_options(msvc-runtime-process PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W
 foreach(fixture IN ITEMS resolver process heap init)
     add_test(NAME msvc-process-${fixture} COMMAND msvc-runtime-process ${fixture})
 endforeach()
+
+# v0.7.6.5: shared dynamic TLS and static guard contracts.
+add_executable(msvc-runtime-sync
+    "${UPSTREAM}/src/abi/native_memory_slice.cpp"
+    "${UPSTREAM}/src/abi/memory_bridge.asm"
+    runtime_sync_test.cpp runtime_abi_guest.asm)
+target_compile_options(msvc-runtime-sync PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>)
+foreach(fixture IN ITEMS resolver tls-layout tls-threads guards contention)
+    add_test(NAME msvc-sync-${fixture} COMMAND msvc-runtime-sync ${fixture})
+    set_tests_properties(msvc-sync-${fixture} PROPERTIES TIMEOUT 30)
+endforeach()
+foreach(fixture IN ITEMS bad-module bad-offset bad-size recursive)
+    if(fixture STREQUAL "bad-size")
+        set(diagnostic "invalid TLS module size")
+    elseif(fixture STREQUAL "recursive")
+        set(diagnostic "recursive/concurrent static initialization")
+    else()
+        set(diagnostic "unsupported TLS module/offset")
+    endif()
+    add_test(NAME msvc-sync-${fixture} COMMAND "${CMAKE_COMMAND}"
+        "-DPROGRAM=$<TARGET_FILE:msvc-runtime-sync>" "-DMODE=${fixture}"
+        "-DDIAGNOSTIC=${diagnostic}" -P "${CMAKE_CURRENT_LIST_DIR}/expect_exit.cmake")
+    set_tests_properties(msvc-sync-${fixture} PROPERTIES TIMEOUT 15)
+endforeach()

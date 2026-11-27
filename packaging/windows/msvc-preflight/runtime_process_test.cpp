@@ -30,7 +30,8 @@ static int resolver() {
     for(auto id:memory) { CHECK(sanc_native_runtime_resolve(id,0)==sanc_native_memory_resolve(id,0)); CHECK(sanc_native_runtime_resolve(id,0)); CHECK(!sanc_native_runtime_resolve(id,1)); }
     CHECK(!sanc_native_runtime_resolve(nullptr,0)); CHECK(!sanc_native_runtime_resolve("",0));
     CHECK(!sanc_native_runtime_resolve("959qrazPIrg#libc",0)); CHECK(!sanc_native_runtime_resolve("p5EcQeEeJAE#libkernel-extra",0));
-    CHECK(!sanc_native_runtime_resolve("vNe1w4diLCs#libkernel",0)); // still unsupported in slice
+    CHECK(sanc_native_runtime_resolve("vNe1w4diLCs#libkernel",0)); // migrated in v0.7.6.5
+    CHECK(!sanc_native_runtime_resolve("vNe1w4diLCs#libc",0));
     return 0;
 }
 static int process() {

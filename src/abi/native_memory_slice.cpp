@@ -11,6 +11,16 @@ static std::atomic_size_t memory_calls{0};
 #undef SANC_MEMORY_COUNT
 static size_t calls_init=0;
 #include "process_imports.h"
+#include "tls_imports.h"
+static std::atomic_size_t guards_acquired{0}, guards_released{0};
+#include "guard_imports.h"
+extern "C" size_t sanc_native_guards_acquired(void) { return guards_acquired.load(); }
+extern "C" size_t sanc_native_guards_released(void) { return guards_released.load(); }
+extern "C" uintptr_t sanc_native_sync_resolve(const char *name, int is_data) {
+    if (is_data) return 0;
+    uintptr_t tls = sanc_tls_import(name);
+    return tls ? tls : sanc_guard_import(name);
+}
 extern "C" uintptr_t sanc_native_process_resolve(const char *name, int is_data) {
     return is_data ? 0 : sanc_process_import(name);
 }
@@ -19,7 +29,9 @@ extern "C" size_t sanc_native_init_count(void) { return calls_init; }
 extern "C" uintptr_t sanc_native_runtime_resolve(const char *name, int is_data) {
     if (is_data) return 0;
     uintptr_t memory = sanc_memory_import(name);
-    return memory ? memory : sanc_process_import(name);
+    if (memory) return memory;
+    uintptr_t process = sanc_process_import(name);
+    return process ? process : sanc_native_sync_resolve(name,0);
 }
 extern "C" uintptr_t sanc_native_memory_resolve(const char *name, int is_data) {
     return is_data ? 0 : sanc_memory_import(name);
