@@ -11,6 +11,7 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <string_view>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -18,8 +19,9 @@
 #include "sanctuary_graphics.h"
 #include "sanctuary_perf_stats.h"
 
-extern "C" void runtime_restart(void); // src/probe.c: starts run.py again, ends this process
-#include "common/elf_info.h"
+#if defined(SANC_NATIVE_GPU_ABI)
+extern "C" const char* nephalem_key_legend_row(int row);
+#endif
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_vulkan.h"
@@ -29,6 +31,9 @@ extern "C" void runtime_restart(void); // src/probe.c: starts run.py again, ends
 #include "video_core/renderdoc.h"
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+#include "sanctuary_font_data.h"
+#else
 #ifdef _WIN32
 asm(".section .rdata,\"dr\"\n"
     ".balign 16\n"
@@ -52,6 +57,8 @@ asm(".section .rodata\n"
 #endif
 extern "C" const unsigned char sanctuary_font_ttf[];
 extern "C" const unsigned char sanctuary_font_ttf_end[];
+static const auto sanctuary_font_ttf_size = sanctuary_font_ttf_end - sanctuary_font_ttf;
+#endif
 
 namespace SanctuaryOverlay {
 
@@ -59,8 +66,10 @@ namespace {
 
 std::mutex imgui_mutex; // the ImGui context: window thread (input) and present thread
 bool initialized = false;
-std::atomic<bool> menu_open{false};
-bool r3_down = false, l2_down = false;
+#if defined(SANC_NATIVE_GPU_ABI)
+std::atomic<bool> key_legend_open{false};
+#endif
+
 std::atomic<bool> loading{false};
 std::atomic<u32> loading_done{0}, loading_total{0};
 std::atomic<u32> background_done{0}, background_total{0};
@@ -70,8 +79,6 @@ std::string notice_text;
 std::atomic<s64> notice_until{0}; // steady_clock milliseconds
 // Notices sent while one shows wait their turn (a trophy and the platinum it completes).
 std::deque<std::pair<std::string, int>> notice_queue;
-bool dirty = false; // settings changed while open: saved on close
-int requested_tab = -1; // switch on the next frame (L1/R1, Q/E, menu opened)
 // The game's text dialog (SetTextEntry), guarded by imgui_mutex.
 bool text_entry_active = false;
 std::string text_entry_prompt, text_entry_text;
@@ -90,102 +97,8 @@ std::atomic<bool> choice_retiring{false};
 float base_scale = 1.0f;
 
 // Present rate for the FPS counter.
-std::chrono::steady_clock::time_point last_present{};
-float frame_ms_avg = 0.0f;
-
-void SetOpen(bool value) {
-    if (menu_open.exchange(value) == value) {
-        return;
-    }
-    ImGui::GetIO().MouseDrawCursor = value;
-    if (value) {
-        requested_tab = SanctuarySettings::Get().menu_tab;
-    }
-    if (!value && dirty) {
-        dirty = false;
-        SanctuarySettings::Save();
-    }
-}
-
-ImGuiKey KeyFromSdl(SDL_Keycode key) {
-    switch (key) {
-    case SDLK_TAB: return ImGuiKey_Tab;
-    case SDLK_LEFT: return ImGuiKey_LeftArrow;
-    case SDLK_RIGHT: return ImGuiKey_RightArrow;
-    case SDLK_UP: return ImGuiKey_UpArrow;
-    case SDLK_DOWN: return ImGuiKey_DownArrow;
-    case SDLK_PAGEUP: return ImGuiKey_PageUp;
-    case SDLK_PAGEDOWN: return ImGuiKey_PageDown;
-    case SDLK_HOME: return ImGuiKey_Home;
-    case SDLK_END: return ImGuiKey_End;
-    case SDLK_DELETE: return ImGuiKey_Delete;
-    case SDLK_BACKSPACE: return ImGuiKey_Backspace;
-    case SDLK_SPACE: return ImGuiKey_Space;
-    case SDLK_RETURN: return ImGuiKey_Enter;
-    case SDLK_KP_ENTER: return ImGuiKey_KeypadEnter;
-    case SDLK_ESCAPE: return ImGuiKey_Escape;
-    case SDLK_Q: return ImGuiKey_Q;
-    case SDLK_E: return ImGuiKey_E;
-    case SDLK_LCTRL: return ImGuiKey_LeftCtrl;
-    case SDLK_RCTRL: return ImGuiKey_RightCtrl;
-    case SDLK_LSHIFT: return ImGuiKey_LeftShift;
-    case SDLK_RSHIFT: return ImGuiKey_RightShift;
-    case SDLK_LALT: return ImGuiKey_LeftAlt;
-    case SDLK_RALT: return ImGuiKey_RightAlt;
-    default: return ImGuiKey_None;
-    }
-}
-
-ImGuiKey KeyFromGamepad(u8 button) {
-    switch (button) {
-    case SDL_GAMEPAD_BUTTON_SOUTH: return ImGuiKey_GamepadFaceDown;
-    case SDL_GAMEPAD_BUTTON_EAST: return ImGuiKey_GamepadFaceRight;
-    case SDL_GAMEPAD_BUTTON_WEST: return ImGuiKey_GamepadFaceLeft;
-    case SDL_GAMEPAD_BUTTON_NORTH: return ImGuiKey_GamepadFaceUp;
-    case SDL_GAMEPAD_BUTTON_DPAD_UP: return ImGuiKey_GamepadDpadUp;
-    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return ImGuiKey_GamepadDpadDown;
-    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return ImGuiKey_GamepadDpadLeft;
-    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return ImGuiKey_GamepadDpadRight;
-    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return ImGuiKey_GamepadL1;
-    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return ImGuiKey_GamepadR1;
-    case SDL_GAMEPAD_BUTTON_START: return ImGuiKey_GamepadStart;
-    case SDL_GAMEPAD_BUTTON_BACK: return ImGuiKey_GamepadBack;
-    default: return ImGuiKey_None;
-    }
-}
-
-float PixelDensity(SDL_WindowID id) {
-    SDL_Window* window = SDL_GetWindowFromID(id);
-    const float density = window ? SDL_GetWindowPixelDensity(window) : 1.0f;
-    return density > 0.0f ? density : 1.0f;
-}
-
-// Marks the settings dirty when a widget changed them.
-template <typename T>
-void Store(std::atomic<T>& target, T value, bool changed) {
-    if (changed) {
-        target = value;
-        dirty = true;
-    }
-}
-
-void Checkbox(const char* label, std::atomic<bool>& value) {
-    bool v = value;
-    const bool changed = ImGui::Checkbox(label, &v);
-    Store(value, v, changed);
-}
-
-// A combo over `count` labels storing an index or a value from `values`.
-void Choice(const char* label, std::atomic<int>& target, const char* const* labels, const int* values,
-            int count) {
-    int current = 0;
-    for (int i = 0; i < count; ++i) {
-        if ((values ? values[i] : i) == target.load()) current = i;
-    }
-    if (ImGui::Combo(label, &current, labels, count)) {
-        Store(target, values ? values[current] : current, true);
-    }
-}
+std::chrono::steady_clock::time_point last_overlay_frame{};
+SanctuaryPerfStats::PresentRate present_rate;
 
 // Controller button names in the help text follow SANCTUARY_GLYPHS (run.py sets xbox or nintendo when
 // the glyph feature is on); unset is PlayStation. Read once: the environment is fixed for a run.
@@ -195,70 +108,14 @@ static const char* PadText(const char* playstation, const char* xbox, const char
     return !std::strcmp(style, "xbox") ? xbox : !std::strcmp(style, "nintendo") ? nintendo : playstation;
 }
 
-// The note for the item under the mouse or the gamepad/keyboard focus, shown in the footer.
-const char* footer_help = nullptr;
-
-void Help(const char* text) {
-    if (text && (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) || ImGui::IsItemFocused())) {
-        footer_help = text;
-    }
-}
-
-// Two-column rows: the name on the left, the control on the right.
-bool BeginRows(const char* id) {
-    if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp)) {
-        return false;
-    }
-    ImGui::TableSetupColumn("name", ImGuiTableColumnFlags_WidthStretch, 0.52f);
-    ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch, 0.48f);
-    return true;
-}
-
-void Row(const char* label) {
-    ImGui::TableNextRow();
-    ImGui::TableNextColumn();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted(label);
-    ImGui::TableNextColumn();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::PushID(label);
-}
-
-void CheckRow(const char* label, std::atomic<bool>& value, const char* help = nullptr) {
-    Row(label);
-    Checkbox("##value", value);
-    Help(help);
-    ImGui::PopID();
-}
-
-void ChoiceRow(const char* label, std::atomic<int>& target, const char* const* labels, const int* values,
-               int count, const char* help = nullptr) {
-    Row(label);
-    Choice("##value", target, labels, values, count);
-    Help(help);
-    ImGui::PopID();
-}
-
-
-void InfoRow(const char* label, const char* text) {
-    Row(label);
-    ImGui::TextDisabled("%s", text);
-    ImGui::PopID();
-}
-
-void SliderRow(const char* label, std::atomic<int>& value, int lo, int hi, const char* format, const char* help) {
-    Row(label);
-    int v = value;
-    if (ImGui::SliderInt("##value", &v, lo, hi, format, ImGuiSliderFlags_AlwaysClamp)) {
-        Store(value, std::clamp(v, lo, hi), true);
-    }
-    Help(help);
-    ImGui::PopID();
-}
-
 const char* UpscalerLabel(int upscaler) {
     switch (upscaler) {
-    case SanctuarySettings::UpscalerFsr3: return "FSR 3.1";
+    case SanctuarySettings::UpscalerFsr3:
+        switch (SanctuarySettings::Get().fsr3_active_version.load()) {
+        case 316: return "FSR 3.1.6";
+        case 314: return "FSR 3.1.4";
+        default: return "FSR 3.1 (waiting)";
+        }
     case SanctuarySettings::UpscalerFsr4: return "FSR 4";
     case SanctuarySettings::UpscalerFsr411: return "FSR 4.1.1";
     case SanctuarySettings::UpscalerTaa: return "TAA";
@@ -269,7 +126,7 @@ const char* UpscalerLabel(int upscaler) {
 
 const Vulkan::Instance* overlay_instance = nullptr; // for the overlay's measurements
 
-// The performance overlay's text with the current settings (also the menu's preview).
+// The performance overlay's text with the current settings (for the passive HUD).
 std::string OverlayText() {
     namespace P = SanctuaryPerfStats;
     const auto& s = SanctuarySettings::Get();
@@ -278,8 +135,8 @@ std::string OverlayText() {
         P::Start(*overlay_instance);
     }
     P::Sample sample = P::Latest();
-    sample.fps = frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f;
-    sample.frame_ms = frame_ms_avg;
+    sample.fps = present_rate.Fps();
+    sample.frame_ms = present_rate.FrameMs();
     sample.upscaler = UpscalerLabel(s.upscaler);
     if (sample.upscaler.empty()) {
         // No temporal upscaler: the size the game renders at this session (the render resolution
@@ -298,348 +155,11 @@ std::string OverlayText() {
 }
 
 
-// SanctuaryPort: SANCTUARY_MENU_HIDE (a game profile's) names the rows this game has no use for, e.g.
-// "vsync,engine_fps,readbacks" for Diablo III (VSync and the readbacks are kept off by its profile;
-// it has no frame rate patch).
-bool Hidden(const char* name) {
-    static const std::string hidden = [] {
-        const char* value = std::getenv("SANCTUARY_MENU_HIDE");
-        return "," + std::string(value ? value : "") + ",";
-    }();
-    return hidden.find("," + std::string(name) + ",") != std::string::npos;
+// The native launcher owns settings; the presenter only draws passive overlays and game dialogs.
+bool NativeLauncherSettings() {
+    const char* native = std::getenv("SANCTUARY_NATIVE_MSVC");
+    return native && std::string_view(native) == "1";
 }
-
-
-void GameTab() {
-    auto& s = SanctuarySettings::Get();
-    ImGui::SeparatorText("Controller");
-    if (BeginRows("##controller")) {
-        SliderRow("Vibration", s.vibration, 0, 100, "%d%%",
-                  "Strength of the controller's vibration. 0% turns it off.");
-        CheckRow("Keep mouse in window", s.mouse_lock,
-                 "While you play, the mouse stays in the game window; this menu and other windows get it back.");
-        ImGui::EndTable();
-    }
-}
-
-void ImageTab() {
-    namespace G = SanctuaryGraphics;
-    auto& s = SanctuarySettings::Get();
-    ImGui::SeparatorText("Display");
-    if (BeginRows("##display")) {
-        ChoiceRow("Display mode", s.display_mode, G::DisplayModeNames.data(), nullptr, G::DisplayModeCount,
-                  "Windowed, borderless window or exclusive fullscreen.");
-        if (!Hidden("vsync")) {
-            CheckRow("VSync", s.vsync, "Waits for the monitor: no tearing, a little more input delay.");
-        }
-        ImGui::EndTable();
-    }
-    // The same sections as the launcher's Graphics page: Anti-aliasing, then Upscaling.
-    const bool fsr3 = s.upscaler == SanctuarySettings::UpscalerFsr3;
-    const int iw = s.image_width, ih = s.image_height, ww = s.window_width, wh = s.window_height;
-    ImGui::SeparatorText("Anti-aliasing");
-    if (BeginRows("##temporal")) {
-        static const char* const aa_labels[] = {"Off", "FSR 3 (experimental)"};
-        static const int aa_values[] = {SanctuarySettings::UpscalerOff, SanctuarySettings::UpscalerFsr3};
-        ChoiceRow("Temporal anti-aliasing (FSR 3)", s.upscaler, aa_labels, aa_values, 2,
-                  "Smooths edges using the previous frames: the best quality. Below the window it "
-                  "also enlarges the picture (HUD at full size). Tell us if something smears or flickers.");
-        ImGui::BeginDisabled(fsr3);
-        CheckRow("FXAA", s.fxaa,
-                 fsr3 ? "Not used while FSR 3 is on."
-                      : "Cheap smoothing of the 3D picture (the HUD stays sharp), a little soft.");
-        ImGui::EndDisabled();
-        ImGui::EndTable();
-    }
-    ImGui::SeparatorText("Ambient occlusion");
-    if (BeginRows("##occlusion")) {
-        static const char* const gtao_labels[] = {"Off (game SSAO)", "Low", "High"};
-        static const int gtao_values[] = {SanctuarySettings::GtaoOff, SanctuarySettings::GtaoLow,
-                                          SanctuarySettings::GtaoHigh};
-        ChoiceRow("GTAO (experimental)", s.gtao, gtao_labels, gtao_values, 3,
-                  "Improves contact shadows in the 3D scene. Low is lighter for integrated GPUs; "
-                  "Off restores the game's SSAO.");
-        ImGui::EndTable();
-    }
-    ImGui::SeparatorText("Upscaling");
-    if (BeginRows("##scaling")) {
-        ImGui::BeginDisabled(fsr3);
-        CheckRow("Upscale with FSR 1", s.fsr1,
-                 fsr3 ? "FSR 3 (Anti-aliasing) already enlarges the picture."
-                      : "Used when the Render resolution is below the window: sharper than a plain stretch.");
-        ImGui::EndDisabled();
-        CheckRow("Sharpening (RCAS)", s.rcas, "Adds back detail after smoothing or enlarging.");
-        ImGui::BeginDisabled(!s.rcas);
-        SliderRow("Sharpening strength", s.rcas_strength, 0, 100, "%d%%", "How strong the sharpening is.");
-        ImGui::EndDisabled();
-        ImGui::EndTable();
-    }
-    ImGui::SeparatorText("Textures (applied on restart)");
-    if (BeginRows("##textures")) {
-        static const char* const anisotropy_labels[] = {"Off (game default)", "2x", "4x", "8x", "16x"};
-        ChoiceRow("Anisotropic filtering", s.anisotropy, anisotropy_labels, G::Anisotropies.data(),
-                  int(G::Anisotropies.size()),
-                  "Sharper floors and walls seen at an angle. Little cost on most GPUs.");
-        ImGui::EndTable();
-    }
-    ImGui::TextDisabled("F12 saves a screenshot to the user\\screenshots folder.");
-    ImGui::SeparatorText("Information");
-    if (BeginRows("##image_info")) {
-        char text[96];
-        std::snprintf(text, sizeof(text), "%d x %d", iw, ih);
-        InfoRow("Game image", text);
-        std::snprintf(text, sizeof(text), "%d x %d", ww, wh);
-        InfoRow("Window", text);
-        InfoRow("Sharpening", s.rcas_applied ? "applied" : "not applied");
-        ImGui::EndTable();
-    }
-}
-
-void PerformanceTab() {
-    namespace G = SanctuaryGraphics;
-    auto& s = SanctuarySettings::Get();
-    ImGui::SeparatorText("Live");
-    if (BeginRows("##live")) {
-        static const char* const fps_labels[] = {"30", "60", "100", "120", "240", "Unlimited"};
-        if (!Hidden("fps_limit")) {
-            ChoiceRow("Frame rate limit", s.fps_limit, fps_labels, G::FpsLimits.data(), int(G::FpsLimits.size()),
-                      "Caps the frame rate. The engine frame rate (below) is the highest it can go.");
-        } else if (const char* rate = std::getenv("SANCTUARY_FRAME_RATE"); rate && rate[0]) {
-            // Diablo III: the game's own frame limiter, chosen in the launcher (Graphics > Frame rate).
-            InfoRow("Frame rate", rate);
-        }
-        const int effective = G::EffectiveFps(s.fps_limit, s.applied_engine_fps);
-        if (!Hidden("fps_limit") && (s.fps_limit == 0 || effective < s.fps_limit)) {
-            char text[48];
-            std::snprintf(text, sizeof(text), "%d FPS (engine frame rate)", effective);
-            InfoRow("Effective limit", text);
-        }
-        if (!Hidden("engine_fps") && s.applied_engine_fps < s.startup_engine_fps) {
-            InfoRow("Engine frame rate", "60 FPS: the frame rate patch is not available for this game build");
-        }
-        static const char* const queued_labels[] = {"1 (lowest latency)", "2", "Unlimited"};
-        ChoiceRow("Frames queued", s.frames_queued, queued_labels, G::FramesQueued.data(),
-                  int(G::FramesQueued.size()), "More frames queued: steadier FPS, slower response to input.");
-        CheckRow("Compile new shaders in the background", s.async_shaders,
-                 "Fewer stutters in new areas; an object or effect may appear a moment later.");
-        ImGui::EndTable();
-    }
-    ImGui::SeparatorText("Applied on restart");
-    if (BeginRows("##restart")) {
-        // The built-in sizes, then those of the enabled mods' patch files (ultrawide, for one).
-        // The same labels as the launcher (graphics_options.resolution_label): name, exact size, aspect ratio.
-        static const char* const builtin_labels[] = {
-            "Native · 1920 × 1080 · 16:9", "480p · 854 × 480 · 16:9",
-            "720p · 1280 × 720 · 16:9", "900p · 1600 × 900 · 16:9",
-            "1440p · 2560 × 1440 · 16:9",
-            "1800p · 3200 × 1800 · 16:9", "4K · 3840 × 2160 · 16:9",
-            "2560 × 1080 · 21:9 (beta)", "3440 × 1440 · 21:9 (beta)",
-            "3840 × 1600 · 21:9 (beta)", "5120 × 1440 · 32:9 (beta)",
-            "1920 × 1200 · 16:10 (beta)", "2560 × 1600 · 16:10 (beta)",
-            "1280 × 800 · 16:10", "1440 × 900 · 16:10",
-            "1360 × 768 · 16:9",
-            "1280 × 960 · 4:3", "1440 × 1080 · 4:3 (beta)", "1920 × 1440 · 4:3 (beta)",
-            "2048 × 1536 · 4:3 (beta)", "2560 × 1920 · 4:3 (beta)", "5120 × 2160 · 21:9 (beta)"};
-        static_assert(std::size(builtin_labels) == G::Resolutions.size());
-        const std::vector<std::string> resolution_names = G::ResolutionNames();
-        std::vector<const char*> resolution_labels;
-        // By name: SANCTUARY_ALLOWED_RESOLUTIONS leaves only some built-ins, so a position in the list
-        // is not a position in builtin_labels (#17: native, 1440p and 3440x1440 read "480p", "720p").
-        for (const auto& name : resolution_names) {
-            const auto found = std::find(G::Resolutions.begin(), G::Resolutions.end(), name);
-            resolution_labels.push_back(found != G::Resolutions.end()
-                                            ? builtin_labels[found - G::Resolutions.begin()]
-                                            : name.c_str());
-        }
-        ChoiceRow("Render resolution", s.render_resolution, resolution_labels.data(), nullptr,
-                  int(resolution_labels.size()), "The resolution the game draws at. Higher is sharper and slower.");
-        if (!Hidden("engine_fps")) {
-            static const char* const engine_labels[] = {"60 (original)", "100", "120", "240"};
-            ChoiceRow("Engine frame rate", s.engine_fps, engine_labels, G::EngineFps.data(),
-                      int(G::EngineFps.size()), "The highest frame rate the game itself runs at.");
-        }
-        if (!Hidden("readbacks")) {
-            CheckRow("Game reads GPU data without waiting", s.stale_readback,
-                     "Big FPS gain. Switch it off if lighting or objects look wrong.");
-            CheckRow("Deferred GPU readbacks", s.deferred_readback,
-                     "Fewer waits for the GPU. Switch it off if textures or shadows look wrong.");
-        }
-        ImGui::EndTable();
-    }
-}
-
-void OverlayTab() {
-    namespace P = SanctuaryPerfStats;
-    auto& s = SanctuarySettings::Get();
-    if (BeginRows("##overlay_on")) {
-        CheckRow("Show overlay", s.show_fps, "The performance overlay in a corner of the screen.");
-        ImGui::EndTable();
-    }
-    ImGui::BeginDisabled(!s.show_fps);
-    ImGui::SeparatorText("What to show");
-    if (ImGui::BeginTable("##overlay_items", 2, ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableNextColumn();
-        static const char* const names[] = {"FPS", "Frametime", "Upscaler", "GPU (name and use)", "CPU (game)",
-                                            "RAM (game / total)", "VRAM (used / available)"};
-        for (unsigned item = 0; item < 7; ++item) {
-            const unsigned bit = 1u << item;
-            bool on = (s.overlay_items & bit) != 0;
-            if (ImGui::Checkbox(names[item], &on)) {
-                s.overlay_items = on ? (s.overlay_items | bit) : (s.overlay_items & ~bit);
-                dirty = true;
-            }
-        }
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("Preview");
-        ImGui::BeginChild("##preview", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
-        ImGui::SetWindowFontScale(s.overlay_scale / 100.0f);
-        const std::string text = OverlayText();
-        ImGui::TextUnformatted(text.empty() ? "(nothing selected)" : text.c_str());
-        ImGui::SetWindowFontScale(1.0f);
-        ImGui::EndChild();
-        ImGui::EndTable();
-    }
-    ImGui::SeparatorText("Appearance");
-    if (BeginRows("##appearance")) {
-        SliderRow("Font size", s.overlay_scale, 50, 300, "%d%%", "Size of the overlay text.");
-        static const char* const corners[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
-        ChoiceRow("Corner", s.overlay_corner, corners, nullptr, 4, "Where the overlay sits.");
-        SliderRow("Background opacity", s.overlay_opacity, 0, 100, "%d%%", "0% is no background.");
-        static const char* const layouts[] = {"One line", "One item per line"};
-        ChoiceRow("Layout", s.overlay_layout, layouts, nullptr, 2, "Items side by side or stacked.");
-        ImGui::EndTable();
-    }
-    ImGui::EndDisabled();
-    ImGui::SeparatorText("About");
-    if (BeginRows("##about")) {
-        const auto& elf = Common::ElfInfo::Instance();
-        char text[160];
-        std::snprintf(text, sizeof(text), "%.*s v%.*s", int(elf.GameSerial().size()), elf.GameSerial().data(),
-                      int(elf.AppVer().size()), elf.AppVer().data());
-        InfoRow("Game", text);
-        const u32 total = background_total;
-        if (total) {
-            std::snprintf(text, sizeof(text), "loading %u%%", u32(u64(background_done) * 100 / total));
-        } else {
-            std::snprintf(text, sizeof(text), "ready");
-        }
-        InfoRow("Shader cache", text);
-        ImGui::EndTable();
-    }
-}
-
-// Startup options changed since this launch (applied by "Apply and restart").
-int RestartChanges() {
-    const auto& s = SanctuarySettings::Get();
-    return (s.render_resolution != s.startup_render_resolution) + (s.engine_fps != s.startup_engine_fps) +
-           (s.deferred_readback != s.startup_deferred_readback) + (s.stale_readback != s.startup_stale_readback) +
-           (s.anisotropy != s.startup_anisotropy);
-}
-
-void Menu() {
-    auto& s = SanctuarySettings::Get();
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
-                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(std::min(760.0f * base_scale, viewport->WorkSize.x * 0.95f),
-                                    std::min(680.0f * base_scale, viewport->WorkSize.y * 0.9f)),
-                             ImGuiCond_Appearing);
-    bool keep_open = true;
-    // sanctuary: the game's own title (param.sfo), not a fixed one.
-    static const std::string heading = [] {
-        const std::string_view title = Common::ElfInfo::Instance().Title();
-        return std::string(title.empty() ? "SanctuaryPort" : title) + PadText("  (Insert / R3+L2)", "  (Insert / RS+LT)", "  (Insert / RS+ZL)");
-    }();
-    if (!ImGui::Begin(heading.c_str(), &keep_open, ImGuiWindowFlags_NoCollapse)) {
-        ImGui::End();
-        return;
-    }
-    footer_help = nullptr;
-    constexpr int TabCount = 4;
-    const ImGuiIO& io = ImGui::GetIO();
-    if (!io.WantTextInput) {
-        const int step = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false) || ImGui::IsKeyPressed(ImGuiKey_E, false) ? 1
-                         : ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false)
-                             ? -1
-                             : 0;
-        if (step) {
-            requested_tab = (s.menu_tab + step + TabCount) % TabCount;
-        }
-    }
-    const float footer = ImGui::GetFrameHeightWithSpacing() * 2.0f + ImGui::GetTextLineHeightWithSpacing() * 2.0f;
-    if (ImGui::BeginTabBar("##tabs")) {
-        static const char* const tabs[TabCount] = {"Game", "Image", "Performance", "Overlay"};
-        for (int tab = 0; tab < TabCount; ++tab) {
-            const ImGuiTabItemFlags flags = requested_tab == tab ? ImGuiTabItemFlags_SetSelected : 0;
-            if (!ImGui::BeginTabItem(tabs[tab], nullptr, flags)) {
-                continue;
-            }
-            if (s.menu_tab != tab && requested_tab < 0) {
-                s.menu_tab = tab;
-                dirty = true;
-            }
-            if (ImGui::BeginChild("##body", ImVec2(0, -footer))) {
-                switch (tab) {
-                case 0: GameTab(); break;
-                case 1: ImageTab(); break;
-                case 2: PerformanceTab(); break;
-                default: OverlayTab(); break;
-                }
-            }
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (requested_tab >= 0) {
-            s.menu_tab = requested_tab;
-            dirty = true;
-            requested_tab = -1;
-        }
-        ImGui::EndTabBar();
-    }
-
-    ImGui::Separator();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("%s", footer_help ? footer_help : PadText("L1 / R1 or Q / E: switch tabs. Changes are saved.", "LB / RB or Q / E: switch tabs. Changes are saved.", "L / R or Q / E: switch tabs. Changes are saved."));
-    ImGui::PopTextWrapPos();
-    if (const int changes = RestartChanges()) {
-        ImGui::TextColored(ImVec4(0.85f, 0.72f, 0.45f, 1.0f), "%d change%s need%s a restart (unsaved progress is lost).",
-                           changes, changes == 1 ? "" : "s", changes == 1 ? "s" : "");
-        ImGui::SameLine();
-        ImGui::BeginDisabled(!std::getenv("SANCTUARY_RESTART_COMMAND"));
-        if (ImGui::Button("Apply and restart")) {
-            // The new launch confirms the options once the game shows; run.py restores the
-            // previous ones if it never does (restart_unconfirmed).
-            s.restart_unconfirmed = true;
-            SanctuarySettings::Save();
-            runtime_restart();
-        }
-        ImGui::EndDisabled();
-    } else {
-        ImGui::NewLine();
-    }
-    const float close_width = ImGui::CalcTextSize("Close").x + ImGui::GetStyle().FramePadding.x * 2;
-    // A "Quit game" button, the same as closing the window (no need to go back to the
-    // game's main menu first).
-    const float quit_width = ImGui::CalcTextSize("Quit game").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - close_width -
-                         quit_width - ImGui::GetStyle().ItemSpacing.x);
-    if (ImGui::Button("Quit game")) {
-        SDL_Event quit{};
-        quit.type = SDL_EVENT_QUIT;
-        SDL_PushEvent(&quit);
-        keep_open = false;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Close")) {
-        keep_open = false;
-    }
-    ImGui::End();
-    if (!keep_open) {
-        SetOpen(false);
-    }
-}
-
 
 // The game's text dialog: what is typed, and how to finish (keyboard or controller).
 void TextEntryBox() {
@@ -742,11 +262,54 @@ void LoadingScreen() {
     ImGui::End();
 }
 
-void FpsCounter() {
+#if defined(SANC_NATIVE_GPU_ABI)
+void KeyLegend(float top_offset = 0.0f) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float pad = 12.0f * base_scale;
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - pad,
+                                   viewport->WorkPos.y + pad + top_offset), ImGuiCond_Always, ImVec2(1, 0));
+    ImGui::SetNextWindowBgAlpha(0.84f);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0),
+        ImVec2(std::max(1.0f, viewport->WorkSize.x - 2 * pad),
+               std::max(1.0f, viewport->WorkSize.y - 2 * pad - top_offset)));
+    ImGui::Begin("##nephalem-key-legend", nullptr,
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetWindowFontScale(0.82f);
+    ImGui::TextUnformatted("PS4 bindings");
+    ImGui::TextDisabled("F8 hide legend");
+    ImGui::Separator();
+    if (!nephalem_key_legend_row(0)) {
+        ImGui::TextDisabled("Waiting for input initialization...");
+    } else {
+        // Actual resolved mappings, not launcher defaults. Two columns keep the guide compact.
+        int count=0;
+        while (count<26 && nephalem_key_legend_row(count)) ++count;
+        if (ImGui::BeginTable("##key-legend-columns", viewport->WorkSize.x >= 720 * base_scale ? 2 : 1,
+                              ImGuiTableFlags_SizingFixedFit)) {
+            for (int i=0; i<count; ++i) {
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(nephalem_key_legend_row(i));
+            }
+            ImGui::EndTable();
+        }
+    }
+    ImGui::End();
+}
+#endif
+
+bool PerformanceHudVisible() {
+    const auto& s = SanctuarySettings::Get();
+    return s.show_fps && (s.overlay_items.load() & SanctuaryPerfStats::AllItems) != 0;
+}
+
+// Passive presenter window, like F8. No menu state, input or saved window position.
+float PerformanceHud(bool native) {
     const auto& s = SanctuarySettings::Get();
     const std::string text = OverlayText();
     if (text.empty()) {
-        return;
+        return 0.0f;
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float pad = 12.0f * base_scale;
@@ -756,13 +319,28 @@ void FpsCounter() {
                                    bottom ? viewport->WorkPos.y + viewport->WorkSize.y - pad : viewport->WorkPos.y + pad),
                             ImGuiCond_Always, ImVec2(right ? 1.0f : 0.0f, bottom ? 1.0f : 0.0f));
     ImGui::SetNextWindowBgAlpha(s.overlay_opacity / 100.0f);
-    ImGui::Begin("##fps", nullptr,
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0),
+        ImVec2(std::max(1.0f, viewport->WorkSize.x - 2 * pad),
+               std::max(1.0f, viewport->WorkSize.y - 2 * pad)));
+    ImGui::Begin(native ? "##nephalem-performance-hud" : "##fps", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
-                     ImGuiWindowFlags_NoFocusOnAppearing);
+                     ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(s.overlay_scale / 100.0f);
+    ImGui::PushTextWrapPos(std::max(1.0f, viewport->WorkSize.x - 2 * pad - ImGui::GetStyle().WindowPadding.x));
     ImGui::TextUnformatted(text.c_str());
+    ImGui::PopTextWrapPos();
+    const float height = ImGui::GetWindowHeight();
     ImGui::End();
+    if (native) {
+        static bool reported = false;
+        if (!reported) {
+            std::puts("Performance HUD: native presenter active");
+            std::fflush(stdout);
+            reported = true;
+        }
+    }
+    return height;
 }
 
 void BackgroundLoading() {
@@ -847,7 +425,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     io.IniFilename = nullptr; // window positions are not kept
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    io.BackendPlatformName = "sanctuary";
+    io.BackendPlatformName = "nephalem";
 
     ImGui::StyleColorsDark();
     ImGuiStyle& style = ImGui::GetStyle();
@@ -859,7 +437,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     ImFontConfig font_config;
     font_config.FontDataOwnedByAtlas = false;
     io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(sanctuary_font_ttf),
-                                   int(sanctuary_font_ttf_end - sanctuary_font_ttf), 18.0f, &font_config);
+                                   int(sanctuary_font_ttf_size), 18.0f, &font_config);
 
     const vk::Instance vk_instance = instance.GetInstance();
     ImGui_ImplVulkan_LoadFunctions(
@@ -895,21 +473,13 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     }
     overlay_instance = &instance;
     initialized = true;
-    std::printf("Overlay: menu ready (Insert or R3+L2)\n");
-}
-
-void UpdateTextInput(SDL_Window* window) {
-    bool want = false;
-    {
-        std::scoped_lock lock{imgui_mutex};
-        want = initialized && menu_open && ImGui::GetIO().WantTextInput;
-    }
-    if (want != SDL_TextInputActive(window)) {
-        if (want) {
-            SDL_StartTextInput(window);
-        } else {
-            SDL_StopTextInput(window);
-        }
+    std::printf("Overlay: presenter ready\n");
+    if (NativeLauncherSettings()) {
+        const auto& s = SanctuarySettings::Get();
+        std::printf("Performance HUD: enabled=%d items=0x%x corner=%d scale=%d opacity=%d layout=%d\n",
+                    int(s.show_fps.load()), s.overlay_items.load(), s.overlay_corner.load(),
+                    s.overlay_scale.load(), s.overlay_opacity.load(), s.overlay_layout.load());
+        std::fflush(stdout);
     }
 }
 
@@ -991,121 +561,36 @@ bool HandleEvent(const SDL_Event& event) {
     if (!initialized) {
         return false;
     }
-    if (choice_active && !menu_open) {
+#if defined(SANC_NATIVE_GPU_ABI)
+    if ((event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) && event.key.key == SDLK_F8) {
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) key_legend_open = !key_legend_open.load();
+        return true;
+    }
+#endif
+    if (choice_active) {
         return HandleChoiceEvent(event);
     }
-    ImGuiIO& io = ImGui::GetIO();
-    const bool is_open = menu_open;
-    switch (event.type) {
-    case SDL_EVENT_KEY_DOWN:
-    case SDL_EVENT_KEY_UP: {
+    if (event.type == SDL_EVENT_KEY_DOWN || event.type == SDL_EVENT_KEY_UP) {
         const bool down = event.type == SDL_EVENT_KEY_DOWN;
-        static const bool capture_key = [] {
-            const char* env = std::getenv("SANCTUARY_FRAME_CAPTURE_KEY");
-            return env && *env == '1';
-        }();
         if (event.key.key == SDLK_F12) {
             if (down && !event.key.repeat) {
                 VideoCore::RequestScreenshot(VideoCore::ScreenshotRequest::GameOnly);
             }
             return true;
         }
+        static const bool capture_key = [] {
+            const char* env = std::getenv("SANCTUARY_FRAME_CAPTURE_KEY");
+            return env && *env == '1';
+        }();
         if (down && !event.key.repeat && capture_key && event.key.key == SDLK_F11) {
             Vulkan::FrameCapture::Request();
             return true;
         }
-        if (down && !event.key.repeat &&
-            (event.key.key == SDLK_INSERT || (is_open && event.key.key == SDLK_ESCAPE))) {
-            SetOpen(event.key.key == SDLK_INSERT ? !is_open : false);
-            return true;
-        }
-        if (!is_open) {
-            return false;
-        }
-        io.AddKeyEvent(ImGuiMod_Ctrl, (event.key.mod & SDL_KMOD_CTRL) != 0);
-        io.AddKeyEvent(ImGuiMod_Shift, (event.key.mod & SDL_KMOD_SHIFT) != 0);
-        io.AddKeyEvent(ImGuiMod_Alt, (event.key.mod & SDL_KMOD_ALT) != 0);
-        if (const ImGuiKey key = KeyFromSdl(event.key.key); key != ImGuiKey_None) {
-            io.AddKeyEvent(key, down);
-        }
-        return true;
     }
-    case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
-        const bool down = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-        const u8 button = event.gbutton.button;
-        // R3+L2 opens the menu: L3+R3 can be a game action.
-        if (button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) {
-            r3_down = down;
-            if (down && l2_down) {
-                SetOpen(!is_open);
-                return true;
-            }
-        }
-        if (!is_open) {
-            return false;
-        }
-        if (const ImGuiKey key = KeyFromGamepad(button); key != ImGuiKey_None) {
-            io.AddKeyEvent(key, down);
-        }
-        return true;
-    }
-    case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
-        if (event.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
-            const bool down = event.gaxis.value > 16000;
-            if (down && !l2_down && r3_down) {
-                l2_down = true;
-                SetOpen(!is_open);
-                return true;
-            }
-            l2_down = down;
-        }
-        return false;
-    }
-    case SDL_EVENT_TEXT_INPUT: {
-        // Typed characters (Ctrl+click on a slider, a text field): key events alone erase but
-        // do not type. SDL sends them while text input is on (UpdateTextInput).
-        if (!is_open) {
-            return false;
-        }
-        io.AddInputCharactersUTF8(event.text.text);
-        return true;
-    }
-    case SDL_EVENT_MOUSE_MOTION: {
-        if (!is_open) {
-            return false;
-        }
-        const float density = PixelDensity(event.motion.windowID);
-        io.AddMousePosEvent(event.motion.x * density, event.motion.y * density);
-        return true;
-    }
-    case SDL_EVENT_MOUSE_BUTTON_DOWN:
-    case SDL_EVENT_MOUSE_BUTTON_UP: {
-        if (!is_open) {
-            return false;
-        }
-        const int button = event.button.button == SDL_BUTTON_LEFT    ? 0
-                           : event.button.button == SDL_BUTTON_RIGHT  ? 1
-                           : event.button.button == SDL_BUTTON_MIDDLE ? 2
-                                                                      : -1;
-        if (button >= 0) {
-            io.AddMouseButtonEvent(button, event.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-        }
-        return true;
-    }
-    case SDL_EVENT_MOUSE_WHEEL:
-        if (!is_open) {
-            return false;
-        }
-        io.AddMouseWheelEvent(event.wheel.x, event.wheel.y);
-        return true;
-    default:
-        return false;
-    }
+    return false;
 }
 
-// After "Apply and restart", the new options are kept once the game has shown about ten
-// seconds of frames after loading (run.py restores the previous ones otherwise).
+// Confirm startup graphics after 600 presented frames outside loading; run.py handles recovery.
 void ConfirmRestart() {
     static u32 frames = 0;
     auto& s = SanctuarySettings::Get();
@@ -1129,30 +614,15 @@ void SetLoading(bool active, u32 done, u32 total) {
 }
 
 bool Visible() {
-    const auto& s = SanctuarySettings::Get();
-    // Development: SANCTUARY_OPEN_MENU_AFTER=<seconds>[:<tab>] opens the menu once, that long after the
-    // first frame, on that tab (scripted runs, whose pad file reaches the game but not the menu).
-    static const char* open_spec = std::getenv("SANCTUARY_OPEN_MENU_AFTER");
-    static const int open_after = open_spec ? std::atoi(open_spec) : 0;
-    if (open_after > 0) {
-        static const auto first = std::chrono::steady_clock::now();  // the first frame asked
-        static bool opened = false;
-        if (!opened && std::chrono::steady_clock::now() - first >= std::chrono::seconds(open_after)) {
-            opened = true;
-            if (const char* tab = std::strchr(open_spec, ':')) {
-                requested_tab = std::atoi(tab + 1);
-            }
-            menu_open = true;  // the frame draws it; SetOpen needs the ImGui lock
-            std::printf("Overlay: menu opened (SANCTUARY_OPEN_MENU_AFTER)\n");
-        }
-    }
-
-    return initialized && (loading || background_total || menu_open || text_entry_active || choice_active ||
-                           choice_retiring || s.show_fps || NoticeActive());
+#if defined(SANC_NATIVE_GPU_ABI)
+    if (initialized && key_legend_open) return true;
+#endif
+    return initialized && (loading || background_total || text_entry_active || choice_active ||
+                           choice_retiring || PerformanceHudVisible() || NoticeActive());
 }
 
 bool CapturesInput() {
-    return menu_open || text_entry_active || (choice_active && !choice_owner.load());
+    return text_entry_active || (choice_active && !choice_owner.load());
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -1194,15 +664,17 @@ void SetTextEntry(bool active, const std::string& prompt, const std::string& tex
     text_entry_text = text;
 }
 
+void RecordPresent(bool success) {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    present_rate.Observe(std::chrono::duration<double, std::milli>(now).count(), success);
+    if (success) ConfirmRestart();
+}
+
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
-    // Present interval for the FPS readout (measured also while nothing is drawn).
+    // ImGui's own DeltaTime is separate from the successful-present FPS measurement.
     const auto now = std::chrono::steady_clock::now();
-    const float ms = std::chrono::duration<float, std::milli>(now - last_present).count();
-    last_present = now;
-    if (ms > 0.0f && ms < 1000.0f) {
-        frame_ms_avg = frame_ms_avg == 0.0f ? ms : frame_ms_avg * 0.95f + ms * 0.05f;
-    }
-    ConfirmRestart();
+    const float ms = std::chrono::duration<float, std::milli>(now - last_overlay_frame).count();
+    last_overlay_frame = now;
     if (!Visible()) {
         return;
     }
@@ -1225,24 +697,29 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     if (loading) {
         LoadingScreen();
     }
-    if (menu_open) {
-        Menu();
-    }
-    if (SanctuarySettings::Get().show_fps && !menu_open) {
-        FpsCounter();
+    const bool native_hud = NativeLauncherSettings();
+    [[maybe_unused]] float hud_height = 0.0f;
+    if (PerformanceHudVisible() && !loading) {
+        hud_height = PerformanceHud(native_hud);
     }
     if (NoticeActive()) {
         Notice();
     }
-    if (background_total && !loading && !menu_open) {
+    if (background_total && !loading) {
         BackgroundLoading();
     }
     if (text_entry_active) {
         TextEntryBox();
     }
-    if (choice_active && !menu_open) {
+    if (choice_active) {
         ChoiceBox();
     }
+#if defined(SANC_NATIVE_GPU_ABI)
+    if (key_legend_open && !loading && !text_entry_active && !choice_active) {
+        const bool same_corner = SanctuarySettings::Get().overlay_corner == 1;
+        KeyLegend(same_corner && hud_height > 0.0f ? hud_height + 8.0f * base_scale : 0.0f);
+    }
+#endif
     ImGui::Render();
 
     const vk::RenderingAttachmentInfo attachment{

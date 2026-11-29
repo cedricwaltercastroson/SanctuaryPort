@@ -193,7 +193,7 @@ void* Ngs2Place(const Ngs2ContextBufferInfo* bufferInfo, std::size_t size, std::
 
 int Ngs2ReleaseBuffer(const Ngs2BufferAllocator& allocator, Ngs2ContextBufferInfo bufferInfo, Ngs2ContextBufferInfo* outBufferInfo) {
     if (outBufferInfo != nullptr) *outBufferInfo = allocator.free_handler == nullptr ? bufferInfo : Ngs2ContextBufferInfo{};
-    return allocator.free_handler == nullptr ? SCE_NGS2_OK : allocator.free_handler(&bufferInfo);
+    return allocator.free_handler == nullptr ? SCE_NGS2_OK : Ngs2GuestCallback(allocator.free_handler, &bufferInfo);
 }
 
 static Ngs2ContextBufferInfo Allocate(const Ngs2BufferAllocator* allocator, std::size_t size) {
@@ -201,7 +201,7 @@ static Ngs2ContextBufferInfo Allocate(const Ngs2BufferAllocator* allocator, std:
     Ngs2ContextBufferInfo bufferInfo{};
     bufferInfo.host_buffer_size = size;
     bufferInfo.user_data = allocator->user_data;
-    const int result = allocator->alloc_handler(&bufferInfo);
+    const int result = Ngs2GuestCallback(allocator->alloc_handler, &bufferInfo);
     if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the allocator handler failed with " + std::to_string(result));
     return bufferInfo;
 }
@@ -240,7 +240,9 @@ static int CreateSystem(const Ngs2SystemOption& option, const Ngs2ContextBufferI
     return SCE_NGS2_OK;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(default)
+#endif
 
 extern "C" {
 
@@ -450,4 +452,6 @@ int APS5_VABI sceNgs2ReportUnregisterHandler(Ngs2Handle report_handle) {
 
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility pop
+#endif

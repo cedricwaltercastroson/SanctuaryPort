@@ -7,7 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "abi_import.h"
-#if defined(SANC_NATIVE_ABI_SLICE)
+#if defined(SANC_NATIVE_PRODUCTION) && defined(_MSC_VER)
+#define SANC_TLS_LOCAL __declspec(thread)
+#define SANC_TLS_API
+#elif defined(SANC_NATIVE_ABI_SLICE)
 #define SANC_TLS_LOCAL thread_local
 #define SANC_TLS_API extern "C"
 #else

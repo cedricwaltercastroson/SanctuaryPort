@@ -531,10 +531,7 @@ PATCHES_DIR=Path(__file__).resolve().parent.parent/'patches'
 # Built-in patch file per game: its title IDs, the AppVer its metadata is tagged with and the
 # title that also recognizes a release under an ID not listed. The signatures find the sites in
 # any region or version whose code matches, so the eboot.bin build is not checked.
-GAMES=[({'CUSA07671','CUSA05670'},PATCHES_DIR/'WipEout_Omega_Collection.xml','01.00',
-        'WipEout Omega Collection'),
-       ({'CUSA00068','CUSA00006','CUSA00004'},PATCHES_DIR/'Knack.xml','01.10','Knack'),
-       ({'CUSA00243','CUSA00242','CUSA00434','CUSA00433'},PATCHES_DIR/'Diablo_III.xml','01.47',
+GAMES=[({'CUSA00243','CUSA00242','CUSA00434','CUSA00433'},PATCHES_DIR/'Diablo_III.xml','01.47',
         'Diablo III')]
 # The builds the built-in Address values and third-party patch files are written for (Knack 1.00,
 # Niko's shadPS4 resolution patches, #12, and 1.10; the first is the base port's).

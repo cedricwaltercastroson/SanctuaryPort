@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: GPL-2.0-only
+SANC_EXPORT(sem_create, 6)
+SANC_EXPORT(sem_wait, 3)
+SANC_EXPORT(sem_poll, 2)
+SANC_EXPORT(sem_signal, 2)
+SANC_EXPORT(sem_cancel, 3)
+SANC_EXPORT(sem_delete, 1)
+SANC_EXPORT(posix_sem_init, 3)
+SANC_EXPORT(posix_sem_destroy, 1)
+SANC_EXPORT(posix_sem_post, 1)
+SANC_EXPORT(posix_sem_wait, 1)
+SANC_EXPORT(posix_sem_trywait, 1)
+SANC_EXPORT(posix_sem_timedwait, 2)

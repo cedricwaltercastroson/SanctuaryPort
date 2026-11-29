@@ -4,13 +4,11 @@
 
 Environment variables (SANCTUARY_GAME_DIR, SANCTUARY_DATA_DIR, SANCTUARY_PATCHES, SANCTUARY_MODS_*,
 SANCTUARY_USER_DIR, ...). Extra arguments go to sanctuary-probe.
-The in-game "Apply and restart" runs this script again through SANCTUARY_RESTART_COMMAND;
 `--after PID` waits for the previous game process to end first (its GPU device and memory).
 """
 import json
 import os
 from pathlib import Path
-import shlex
 import shutil
 import subprocess
 import sys
@@ -22,6 +20,80 @@ if WINDOWS:
     import ctypes
 
 PORT = Path(__file__).resolve().parent
+
+
+def primary_display_size():
+    """Physical pixels of the primary Windows desktop, independent of DPI scaling."""
+    if not WINDOWS:
+        return None
+    from ctypes import wintypes as w
+
+    u16, u32, i16 = ctypes.c_uint16, ctypes.c_uint32, ctypes.c_int16
+
+    class DevMode(ctypes.Structure):
+        # DEVMODEW: the first union is 16 bytes in both printer/display forms.
+        _fields_ = [('device', u16 * 32), ('spec', u16), ('driver', u16),
+                    ('size', u16), ('extra', u16), ('fields', u32),
+                    ('mode_union', u32 * 4), ('color', i16), ('duplex', i16),
+                    ('y_resolution', i16), ('tt_option', i16), ('collate', i16),
+                    ('form', u16 * 32), ('log_pixels', u16),
+                    ('bits', u32), ('width', u32), ('height', u32),
+                    ('flags', u32), ('frequency', u32), ('icm_method', u32),
+                    ('icm_intent', u32), ('media', u32), ('dither', u32),
+                    ('reserved1', u32), ('reserved2', u32),
+                    ('panning_width', u32), ('panning_height', u32)]
+    mode = DevMode()
+    if ctypes.sizeof(mode) != 220:
+        return None
+    mode.size = ctypes.sizeof(mode)
+    try:
+        user32 = ctypes.windll.user32
+        query = user32.EnumDisplaySettingsW
+        query.argtypes = [w.LPCWSTR, w.DWORD, ctypes.POINTER(DevMode)]
+        query.restype = w.BOOL
+        if query(None, 0xffffffff, ctypes.byref(mode)) and mode.width and mode.height:
+            return f'{mode.width}x{mode.height}'
+        # A second physical-pixel query with the explicitly named primary adapter.
+        # EnumDisplaySettingsW(None, ...) can fail on some multi-adapter setups.
+        class DisplayDevice(ctypes.Structure):
+            _fields_ = [('size', u32), ('name', u16 * 32), ('description', u16 * 128),
+                        ('flags', u32), ('id', u16 * 128), ('key', u16 * 128)]
+        if ctypes.sizeof(DisplayDevice) != 840:
+            return None
+        enumerate_device = user32.EnumDisplayDevicesW
+        enumerate_device.argtypes = [w.LPCWSTR, w.DWORD, ctypes.POINTER(DisplayDevice), w.DWORD]
+        enumerate_device.restype = w.BOOL
+        for index in range(64):
+            device = DisplayDevice()
+            device.size = ctypes.sizeof(device)
+            if not enumerate_device(None, index, ctypes.byref(device), 0):
+                break
+            if device.flags & 4:  # DISPLAY_DEVICE_PRIMARY_DEVICE
+                name = bytes(device.name).decode('utf-16-le').split('\0', 1)[0]
+                mode = DevMode()
+                mode.size = ctypes.sizeof(mode)
+                if name and query(name, 0xffffffff, ctypes.byref(mode)) and mode.width and mode.height:
+                    return f'{mode.width}x{mode.height}'
+                break
+    except (AttributeError, OSError, UnicodeError):
+        pass
+    return None
+
+
+def display_matching_log(path, message, *, reset=False):
+    text = f'Display matching: {message}'
+    with Path(path).open('w' if reset else 'a', encoding='utf-8') as log:
+        log.write(text + '\n')
+    print(text, flush=True)
+
+
+def verify_automatic_resolution(path, resolution, applied, skipped):
+    requested = f'Resolution Patch - {resolution}'
+    if resolution != 'native' and requested not in applied:
+        reason = skipped.get('Resolution Patch', 'not applied')
+        display_matching_log(path, f'FAILED: {requested} ({reason})')
+        fail(f'Display matching: {requested} was not applied. See {path}')
+    display_matching_log(path, f'{requested} selected (guest patch check passed)')
 
 
 def fail(message):
@@ -116,6 +188,14 @@ def find_executable(name):
         if candidate.is_file():
             return candidate
     return None
+
+
+def configure_windows_probe_environment(probe, env):
+    """Only legacy development builds may add the CLANG64 DLL search path."""
+    if WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') != '1' and not (probe.parent / 'SDL3.dll').is_file():
+        clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
+        if clang64.is_dir():
+            env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
 
 
 D3_LANGUAGE_PACKS = {'17': 'ptBR', '1': 'enUS', '20': 'esMX', '2': 'frFR', '16': 'plPL', '8': 'ruRU',
@@ -247,22 +327,48 @@ def main():
     extra_resolutions = [s for s in patches.resolution_names(mod_patch_files) if s not in graphics_options.RESOLUTIONS]
     env['SANCTUARY_EXTRA_RESOLUTIONS'] = ';'.join(extra_resolutions)
     derived.append('SANCTUARY_EXTRA_RESOLUTIONS')
-    graphics, reverted = graphics_options.prepare(env['SANCTUARY_CONFIG'], out / 'graphics_state.json', extra_resolutions)
+    # Every native start resolves the display independently of the editable INI.
+    native_display = WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') == '1'
+    display_size = None
+    display_log = out / 'display_matching.log'
+    state_path = out / 'graphics_state.json'
+    if native_display:
+        measured = primary_display_size()
+        hint = env.get('SANCTUARY_NEPHALEM_DISPLAY_SIZE')
+        display_size = measured or hint
+        source = 'Windows' if measured else 'launcher measurement' if hint else 'cached desktop'
+        display_matching_log(display_log, f'v0.8.49; source={source}; Windows={measured}; launcher={hint}; '
+                             f'config={env["SANCTUARY_CONFIG"]}; script={PORT}', reset=True)
+        env['SANCTUARY_NEPHALEM_PRIMARY_DISPLAY'] = '1'
+    try:
+        graphics, reverted = graphics_options.prepare(env['SANCTUARY_CONFIG'], state_path,
+                                                      extra_resolutions, display_size=display_size,
+                                                      fixed_native_budget=native_display)
+    except ValueError as error:
+        if native_display:
+            display_matching_log(display_log, f'FAILED: {error}; refusing unmatched startup')
+            fail(f'Display matching: {error}. See {display_log}')
+        raise
+    if native_display:
+        # The cached value is a measured desktop, not the INI's render_resolution.
+        effective = json.loads(state_path.read_text(encoding='utf-8'))['automatic_display']
+        if display_size:
+            env['SANCTUARY_NEPHALEM_DISPLAY_SIZE'] = display_size
+        display_matching_log(display_log, f'primary desktop {effective}; render {graphics["render_resolution"]}; '
+                             f'source={source}; recovery={reverted}')
     if reverted:
-        print('Graphics: the last restart never reached the game; previous options restored', flush=True)
+        print('Graphics: the last restart never reached the game; previous startup options restored', flush=True)
     for key, value in graphics_options.environment(graphics).items():  # the environment wins (A/B tests)
         env.setdefault(key, value)
     if not env.get('SANCTUARY_FSR411_DIR') and not (PORT / 'fsr4_411').is_dir() and (data / 'fsr4_411').is_dir():
         env['SANCTUARY_FSR411_DIR'] = str(data / 'fsr4_411')
 
+    if WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') == '1' and not env.get('SANCTUARY_PROBE'):
+        fail('Native MSVC mode requires an explicit SANCTUARY_PROBE path.')
     probe = Path(env['SANCTUARY_PROBE']) if env.get('SANCTUARY_PROBE') else find_executable('sanctuary-probe' + EXE_SUFFIX)
     if not probe or not probe.is_file():
         fail(f'sanctuary-probe{EXE_SUFFIX} not found: build it with build.sh or use a packaged build.')
-    # Development builds run from the MSYS2 tree: its CLANG64 DLLs (SDL3, FFmpeg, ...).
-    if WINDOWS and not (probe.parent / 'SDL3.dll').is_file():
-        clang64 = Path(env.get('MSYS2_ROOT', r'C:\msys64')) / 'clang64' / 'bin'
-        if clang64.is_dir():
-            env['PATH'] = f'{clang64}{os.pathsep}{env.get("PATH", "")}'
+    configure_windows_probe_environment(probe, env)
     # Instruction sets this CPU lacks (MOVBE, BMI1, LZCNT): the ISA rewrite covers them; exit 20
     # is a set nothing covers.
     features = subprocess.run([str(probe), '--cpu-features'], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -385,6 +491,9 @@ def main():
 
         from patches import game_profile_for, patch_requirements, patch_status, selected_patches
         profile = game_profile_for(game)
+        if native_display and (not diablo3 or not profile or profile[2] != '01.47'):
+            display_matching_log(display_log, 'FAILED: no compatible Diablo III 01.47 patch profile')
+            fail('Display matching: no compatible Diablo III 01.47 patch profile.')
         engine_fps, frame_rates = 60, False
         if diablo3:
             d3_language(env, layers if mod_view is None else [game])
@@ -444,7 +553,11 @@ def main():
             names = graphics_options.render_target_names(
                 names, ini, graphics['render_resolution'], env.get('SANCTUARY_NEO') == '1')
             names = graphics_options.coop_effects_names(names, ini)
-            names = graphics_options.pc_camera_zoom_names(names, ini)
+            # Only the native Diablo III 1.47 path defaults to PC-distance framing.
+            # Keep the upstream signature-checked view dolly; never force observer swaps.
+            native_pc_camera = diablo3 and WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') == '1' and profile[2] == '01.47'
+            names = graphics_options.pc_camera_zoom_names(names, ini, default=native_pc_camera)
+            pc_camera_requested = graphics_options.PC_CAMERA_ZOOM in names
             available = patches.available_patches(patch_xml, profile[2])
             frame_rates = any(n.startswith(graphics_options.FPS_PREFIX) for n in available)
             # Diablo III's 200 FPS: the game's second limiter, which follows the limiter chosen above.
@@ -484,6 +597,24 @@ def main():
             dmem, vblank = patch_requirements(patch_xml, status.get('applied', []), profile[2], patch_values)
             # By the choices' names ("Frame Limiter - 120 FPS"), as before the values were parameters.
             applied = [chosen_as.get(n, n) for n in status.get('applied', [])]
+            if native_display:
+                # Verify even previously confirmed sizes and recovery launches.
+                verify_automatic_resolution(display_log, graphics['render_resolution'], applied,
+                                            status.get('skipped', {}))
+                # The profile's allowed list can omit even a built-in resolution.
+                # Pass the verified size to the native settings loader explicitly.
+                selected = graphics['render_resolution']
+                if selected != 'native':
+                    env['SANCTUARY_EXTRA_RESOLUTIONS'] = ';'.join(dict.fromkeys(extra_resolutions + [selected]))
+                env['SANCTUARY_NEPHALEM_RENDER_RESOLUTION'] = selected
+                derived.append('SANCTUARY_NEPHALEM_RENDER_RESOLUTION')
+            if diablo3 and pc_camera_requested:
+                camera = graphics_options.PC_CAMERA_ZOOM
+                if camera in applied:
+                    print('PC camera zoom: guest patch applied', flush=True)
+                else:
+                    reason = status.get('skipped', {}).get(camera, 'not applied')
+                    print(f'PC camera zoom: skipped ({reason}); retaining original camera', flush=True)
             engine_fps = graphics_options.applied_engine_fps(applied)
             # Graphics > V-Sync (sanctuary.ini vertical_sync): the profile keeps it off otherwise.
             if diablo3 and 'SANCTUARY_VSYNC' not in caller_env:
@@ -568,12 +699,6 @@ def main():
                     cosmetics.main(['cosmetics.py', command, str(user_dir / 'savedata')])
                 except (OSError, ValueError, SystemExit) as error:
                     print(f'Cosmetics: not unlocked ({error}), starting anyway', flush=True)
-        this = ['--run'] if getattr(sys, 'frozen', False) else [str(Path(__file__).resolve())]
-        # Windows: the probe starts the new launch and ends, so it waits for this process. Linux:
-        # the probe replaces itself with the new launch while this process still waits for it.
-        after = ['--after', str(os.getpid())] if WINDOWS else []
-        restart = [sys.executable, *this, *after, *args]
-        env['SANCTUARY_RESTART_COMMAND'] = subprocess.list2cmdline(restart) if WINDOWS else shlex.join(restart)
         command = [*launch_prefix(env), str(probe), str(out / 'boot-linked.bin'), '--content-profile', str(out / 'content.bin'),
                    '--patches', str(out / 'patches.bin'), '--app0', str(game),
                    '--user', str(user_dir),

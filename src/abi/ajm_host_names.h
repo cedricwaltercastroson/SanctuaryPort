@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Scalar guest ABI signatures; host aliases never enter the import table. */
+#define job_control sanc_host_ajm_job_control
+#define job_run sanc_host_ajm_job_run
+#define job_run_split sanc_host_ajm_job_run_split
+#define job_inline sanc_host_ajm_job_inline
+#define ajm_mp3_parse_frame sanc_host_ajm_ajm_mp3_parse_frame
+#define ajm_initialize sanc_host_ajm_ajm_initialize
+#define ajm_finalize sanc_host_ajm_ajm_finalize
+#define ajm_module_register sanc_host_ajm_ajm_module_register
+#define ajm_module_unregister sanc_host_ajm_ajm_module_unregister
+#define ajm_instance_create sanc_host_ajm_ajm_instance_create
+#define ajm_instance_destroy sanc_host_ajm_ajm_instance_destroy
+#define ajm_instance_codec sanc_host_ajm_ajm_instance_codec
+#define ajm_batch_start sanc_host_ajm_ajm_batch_start
+#define ajm_batch_wait sanc_host_ajm_ajm_batch_wait
+#define ajm_batch_cancel sanc_host_ajm_ajm_batch_cancel
+#define ajm_error_dump sanc_host_ajm_ajm_error_dump
+#define ajm_memory_register sanc_host_ajm_ajm_memory_register

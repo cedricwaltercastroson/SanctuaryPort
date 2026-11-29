@@ -1,5 +1,7 @@
 // sanctuary: SDL3 window for the Vulkan swapchain (X11 or Wayland).
 #include <algorithm>
+#include <atomic>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -10,9 +12,12 @@
 #include "sanctuary_overlay.h"
 #include "sanctuary_graphics.h"
 #include "sanctuary_settings.h"
+#if defined(_WIN32) && defined(SANC_NATIVE_GPU_ABI)
+#include <windows.h>
+#include "../../packaging/windows/native-msvc/NephalemAppIcon.h"
+#endif
 
 namespace Frontend {
-
 // sanctuary: set by the pause key (any thread), cleared by it or a click in the window.
 static std::atomic<bool> mouse_paused{false};
 
@@ -20,7 +25,7 @@ void ToggleMousePause() {
     mouse_paused.store(!mouse_paused.load(std::memory_order_relaxed), std::memory_order_relaxed);
 }
 
-// sanctuary: a window opens at the render resolution chosen in the launcher (or the in-game menu); one too
+// sanctuary: a window opens at the automatically selected render resolution; one too
 // large for the screen's usable area (with room for the title bar) opens maximized, restoring to that
 // size shrunk to fit. The picture is scaled to the window either way. True when shrunk.
 static bool StartSize(s32& width, s32& height) {
@@ -60,8 +65,11 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     }
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, background ? -20000 : SDL_WINDOWPOS_CENTERED);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, background ? -20000 : SDL_WINDOWPOS_CENTERED);
+    const char* primary_env = std::getenv("SANCTUARY_NEPHALEM_PRIMARY_DISPLAY");
+    const int centered = primary_env && primary_env[0] == '1'
+        ? static_cast<int>(SDL_WINDOWPOS_CENTERED_DISPLAY(SDL_GetPrimaryDisplay())) : static_cast<int>(SDL_WINDOWPOS_CENTERED);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, background ? -20000 : centered);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, background ? -20000 : centered);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FOCUSABLE_BOOLEAN, !background);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width_);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height_);
@@ -72,16 +80,40 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     window = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     ASSERT_MSG(window, "Failed to create window: {}", SDL_GetError());
-    // sanctuary: the game's own icon (run.py converts sce_sys/icon0.png to BMP, SDL's built-in format).
-    if (const char* icon_path = std::getenv("SANCTUARY_WINDOW_ICON")) {
-        if (SDL_Surface* icon = SDL_LoadBMP(icon_path)) {
-            SDL_SetWindowIcon(window, icon);
-            SDL_DestroySurface(icon);
-        }
-    }
-
     const char* driver = SDL_GetCurrentVideoDriver();
     const SDL_PropertiesID wp = SDL_GetWindowProperties(window);
+    bool branded_icon = false;
+#if defined(_WIN32) && defined(SANC_NATIVE_GPU_ABI)
+    // Use the same embedded icon as the launcher for the native game window.
+    // Load separate owned handles so Windows selects the correct icon size.
+    if (driver && !std::strcmp(driver, "windows")) {
+        const auto hwnd = static_cast<HWND>(SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+        const auto module = GetModuleHandleW(nullptr);
+        const auto large = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(NEPHALEM_APP_ICON_ID),
+            IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+        const auto small = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(NEPHALEM_APP_ICON_ID),
+            IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+        if (hwnd && large && small) {
+            SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(large));
+            SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small));
+            native_icon_large = large;
+            native_icon_small = small;
+            branded_icon = true;
+        } else {
+            if (large) DestroyIcon(large);
+            if (small) DestroyIcon(small);
+        }
+    }
+#endif
+    // Preserve the original guest-icon path for non-native builds and resource failure.
+    if (!branded_icon) {
+        if (const char* icon_path = std::getenv("SANCTUARY_WINDOW_ICON")) {
+            if (SDL_Surface* icon = SDL_LoadBMP(icon_path)) {
+                SDL_SetWindowIcon(window, icon);
+                SDL_DestroySurface(icon);
+            }
+        }
+    }
 #ifdef _WIN32
     if (driver && !std::strcmp(driver, "windows")) {
         window_info.type = WindowSystemType::Windows;
@@ -105,7 +137,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
         SanctuarySettings::Get().display_mode = SanctuaryGraphics::Borderless;
     }
     ApplyDisplayMode(SanctuarySettings::Get().display_mode);
-    // sanctuary: the game has no mouse; the in-game menu draws its own cursor (SanctuaryOverlay::SetOpen).
+    // sanctuary: the game has no mouse; game dialogs have their own input handling.
     SDL_HideCursor();
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
@@ -134,6 +166,10 @@ void WindowSDL::ApplyDisplayMode(int mode) {
 
 WindowSDL::~WindowSDL() {
     SDL_DestroyWindow(window);
+#if defined(_WIN32) && defined(SANC_NATIVE_GPU_ABI)
+    if (native_icon_large) DestroyIcon(static_cast<HICON>(native_icon_large));
+    if (native_icon_small) DestroyIcon(static_cast<HICON>(native_icon_small));
+#endif
 }
 
 void WindowSDL::BeginTextInput(const std::string& initial, const std::string& prompt) {
@@ -172,9 +208,6 @@ bool WindowSDL::PollEvents() {
             SDL_StartTextInput(window);
             UpdateTextTitle();
         }
-    }
-    if (!text_active) {
-        SanctuaryOverlay::UpdateTextInput(window);
     }
     if (const int mode = SanctuarySettings::Get().display_mode; mode != display_mode) {
         ApplyDisplayMode(mode);
@@ -235,12 +268,14 @@ bool WindowSDL::PollEvents() {
         }
     }
     // sanctuary: while the game has the mouse it stays in the window (relative mode: hidden, no edges,
-    // so a click cannot land on another monitor); the menu, the save list, a text dialog,
+    // so a click cannot land on another monitor); the save list, a text dialog,
     // another window or the game's pause menu (the pause key) get it back. Taken back, it starts
     // at the window's centre; let go by the pause key, the system cursor shows.
     const bool paused = mouse_paused.load(std::memory_order_relaxed);
+    const bool captures = SanctuaryOverlay::CapturesInput();
+    const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     const bool lock = SanctuarySettings::Get().mouse_lock.load(std::memory_order_relaxed) && !text_active && !paused &&
-                      !SanctuaryOverlay::CapturesInput() && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
+                      !captures && focused;
     if (lock != mouse_locked) {
         if (lock) SDL_WarpMouseInWindow(window, width / 2.0f, height / 2.0f);
         if (SDL_SetWindowRelativeMouseMode(window, lock)) mouse_locked = lock;

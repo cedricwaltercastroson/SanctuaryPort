@@ -228,6 +228,10 @@ extern "C" uintptr_t sanc_native_rtc_symbol(const char *symbol) {
         if (!strcmp(symbol,entry.symbol)) return entry.entry;
     return 0;
 }
+#ifdef SANC_NATIVE_PRODUCTION_CLOCK
+extern "C" const char *runtime_symbol(const char *);
+extern "C" uintptr_t runtime_rtc_resolve(const char *name) { return sanc_native_rtc_symbol(runtime_symbol(name)); }
+#endif
 #else
 static const RuntimeExport exports[]={
     {"sceRtcSetWin32FileTime",rtc_set_win32_filetime}, {"sceRtcGetWin32FileTime",rtc_get_win32_filetime},

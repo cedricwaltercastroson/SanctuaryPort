@@ -862,14 +862,29 @@ void Rasterizer::RunDrawPacket(void* context, const u8* data, u32 size) {
             std::memcpy(flat.data(), snapshot.user_data,
                         std::min(snapshot.user_data_size, snapshot.flat_size) * sizeof(u32));
             // Pointers in the tables may be stale by now: a fault only skips the check.
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+            // The recovery callback owns no resources requiring C++ unwinding.
+            // The vector and all other scoped objects stay in the caller.
+            struct WalkContext { Shader::PFN_SrtWalker walker; const u32* source; u32* destination; };
+            WalkContext context{srt.walker_func, snapshot.user_data, flat.data()};
+            auto* previous = runtime_fault_recover;
+            const int failed = sanc_recovery_invoke(+[](unsigned long long* buffer, void* opaque) {
+                runtime_fault_recover = reinterpret_cast<sigjmp_buf*>(buffer);
+                const auto& call = *static_cast<WalkContext*>(opaque);
+                Shader::InvokeSrtWalker(call.walker, call.source, call.destination);
+            }, &context);
+            runtime_fault_recover = previous;
+            if (failed) continue;
+#else
             sigjmp_buf recover;
             if (sigsetjmp(recover, 0)) {
                 runtime_fault_recover = nullptr;
                 continue;
             }
             runtime_fault_recover = &recover;
-            srt.walker_func(snapshot.user_data, flat.data());
+            Shader::InvokeSrtWalker(srt.walker_func, snapshot.user_data, flat.data());
             runtime_fault_recover = nullptr;
+#endif
             if (std::memcmp(flat.data(), snapshot.flat, snapshot.flat_size * sizeof(u32)) != 0) {
                 u32 first = 0, count = 0;
                 for (u32 w = 0; w < snapshot.flat_size; ++w) {

@@ -17,8 +17,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef SANC_NATIVE_PROFILES
+#include "abi/native_filesystem.h"
+#else
 #include <pthread.h>
 #include <dirent.h>
+#endif
 #include <errno.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -29,7 +33,18 @@
 #define NAME_SIZE RUNTIME_PROFILE_NAME_SIZE
 
 typedef struct { char id[ID_SIZE]; char name[NAME_SIZE]; } Profile;
+#ifdef SANC_NATIVE_PROFILES
+static SancFileLock lock=SANC_FILE_LOCK_INIT;
+#else
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+#define sanc_file_lock pthread_mutex_lock
+#define sanc_file_unlock pthread_mutex_unlock
+#define SancDirectory DIR
+#define SancDirEntry struct dirent
+#define sanc_opendir opendir
+#define sanc_readdir readdir
+#define sanc_closedir closedir
+#endif
 static Profile profiles[MAX_PROFILES];
 static int profile_count, loaded, configured;
 /* The controllers the launcher gave a profile (SANCTUARY_PAD_PROFILES). */
@@ -79,10 +94,19 @@ static int save_list(void) {
     if (!f) return -1;
     for (int i=0;i<profile_count;++i) fprintf(f,"%s\t%s\n",profiles[i].id,profiles[i].name);
     if (fclose(f)) return -1;
+#if defined(SANC_NATIVE_PROFILES) && defined(_WIN32)
+    wchar_t from[1024], to[1024];
+    if (!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,temp,-1,from,1024) ||
+        !MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,to,1024) ||
+        !MoveFileExW(from,to,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+        printf("Runtime: profiles: cannot replace %s (Win32 %lu)\n",path,(unsigned long)GetLastError()); return -1;
+    }
+#else
 #ifdef _WIN32
     remove(path); /* the CRT's rename does not replace */
 #endif
     if (rename(temp,path)) { printf("Runtime: profiles: cannot write %s (%s)\n",path,strerror(errno)); return -1; }
+#endif
     return 0;
 }
 static void add(const char *id, const char *name) {
@@ -98,10 +122,10 @@ static void first_list(void) {
     add("1",getenv("SANCTUARY_PLAYER_NAME") && *getenv("SANCTUARY_PLAYER_NAME") ? getenv("SANCTUARY_PLAYER_NAME") : "Player");
     char path[600], ids[MAX_PROFILES][ID_SIZE]; int n=0;
     snprintf(path,sizeof(path),"%s/savedata",runtime_file_user_dir());
-    DIR *d=opendir(path);
-    for (struct dirent *e; d && (e=readdir(d)) && n<MAX_PROFILES;)
+    SancDirectory *d=sanc_opendir(path);
+    for (SancDirEntry *e; d && (e=sanc_readdir(d)) && n<MAX_PROFILES;)
         if (valid_id(e->d_name) && strcmp(e->d_name,"1")) copy_id(ids[n++],e->d_name);
-    if (d) closedir(d);
+    if (d) sanc_closedir(d);
     qsort(ids,(size_t)n,ID_SIZE,by_number);
     for (int i=0;i<n;++i) { char name[NAME_SIZE]; snprintf(name,sizeof(name),"Player %.8s",ids[i]); add(ids[i],name); }
     if (!save_list()) printf("Runtime: profiles: created the list with %d profile%s\n",profile_count,profile_count==1 ? "" : "s");
@@ -167,7 +191,7 @@ static const char *pad_profile(const char *serial, const char *path, const char 
 /* A controller took seat `user` (its first press): its own profile, when it has one that no
  * other seat holds; otherwise the seat asks. */
 void runtime_profile_device(int user, const char *serial, const char *path, const char *guid) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     load();
     if (configured && user>=1 && user<=SEATS && seats[user].ask && !seats[user].id[0]) {
         const char *id=pad_profile(serial,path,guid);
@@ -176,7 +200,7 @@ void runtime_profile_device(int user, const char *serial, const char *path, cons
             printf("Runtime: profiles: seat %d plays as profile %s (its controller's)\n",user,id);
         } else printf("Runtime: profiles: seat %d asks (%s)\n",user,id ? "its controller's profile is in another seat" : "a controller with no profile");
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 /* Seat 1 is logged in from the start: asked for before its player chose, it answers with the
  * first profile no other seat names, without taking it (the choice still comes). Under lock. */
@@ -188,39 +212,39 @@ static const char *seat_one_guess(void) {
 /* The save folder of seat `user` (1..4): a profile id; the seat's number while it waits for a
  * choice (the game does not know the user then) and for other ids. */
 void runtime_profile_dir(int user, char out[RUNTIME_PROFILE_ID_SIZE]) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     load();
     if (user>=1 && user<=SEATS && seats[user].id[0]) snprintf(out,RUNTIME_PROFILE_ID_SIZE,"%s",seats[user].id);
     else if (user==1) copy_id(out,seat_one_guess());
     else snprintf(out,RUNTIME_PROFILE_ID_SIZE,"%d",user);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 /* The name the game shows for seat `user`: its profile's; "Player"/"Player N" without one. */
 void runtime_profile_name(int user, char out[RUNTIME_PROFILE_NAME_SIZE]) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     load();
     const Profile *p=user>=1 && user<=SEATS && seats[user].id[0] ? find(seats[user].id) : NULL;
     if (p) snprintf(out,RUNTIME_PROFILE_NAME_SIZE,"%s",p->name);
     else if (user==1) snprintf(out,RUNTIME_PROFILE_NAME_SIZE,"Player");
     else snprintf(out,RUNTIME_PROFILE_NAME_SIZE,"Player %d",user);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 /* 1 when seat `user` has its profile (the game may learn of the login). */
 int runtime_profile_seat_ready(int user) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     load();
     const int ready=user>=1 && user<=SEATS && seats[user].id[0];
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return ready;
 }
 /* The seat's gamepad left: an "ask" seat asks again for the next player who takes it. */
 void runtime_profile_seat_left(int user) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     if (user>=1 && user<=SEATS && seats[user].ask && seats[user].id[0]) {
         printf("Runtime: profiles: seat %d left profile %s\n",user,seats[user].id);
         seats[user].id[0]=0;
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 /* A new profile named `name` (cleaned; empty: "Player <id>"): its id in out, 0 on success.
  * Ids are numbers above every listed profile and every save folder, so a new profile never
@@ -231,9 +255,9 @@ static int create(const char *name, char out[ID_SIZE]) {
     for (int i=0;i<profile_count;++i) { long v=atol(profiles[i].id); if (v>=next) next=v+1; }
     char path[600];
     snprintf(path,sizeof(path),"%s/savedata",runtime_file_user_dir());
-    DIR *d=opendir(path);
-    for (struct dirent *e; d && (e=readdir(d));) if (valid_id(e->d_name)) { long v=atol(e->d_name); if (v>=next) next=v+1; }
-    if (d) closedir(d);
+    SancDirectory *d=sanc_opendir(path);
+    for (SancDirEntry *e; d && (e=sanc_readdir(d));) if (valid_id(e->d_name)) { long v=atol(e->d_name); if (v>=next) next=v+1; }
+    if (d) sanc_closedir(d);
     if (next>999999999) return -1;
     snprintf(out,ID_SIZE,"%d",(int)next);
     add(out,name);
@@ -242,10 +266,10 @@ static int create(const char *name, char out[ID_SIZE]) {
     return 0;
 }
 int runtime_profile_create(const char *name, char out[RUNTIME_PROFILE_ID_SIZE]) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     load();
     const int r=create(name,out);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return r;
 }
 
@@ -262,18 +286,18 @@ static struct {
 static const char *const NEW_PROFILE="New profile";
 
 static void resolve(int seat, const char *id) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     if (!seated_elsewhere(id,seat)) {
         copy_id(seats[seat].id,id);
         printf("Runtime: profiles: seat %d plays as profile %s\n",seat,id);
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 static void open_list(int seat) {
     const char *items[MAX_PROFILES+1];
     static char names[MAX_PROFILES][NAME_SIZE];
     int n=0;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     const int total=profile_count;
     for (int i=0;i<profile_count && n<MAX_PROFILES;++i) {
         if (seated_elsewhere(profiles[i].id,0)) continue; /* seat 0: none, so every seated one */
@@ -281,7 +305,7 @@ static void open_list(int seat) {
         snprintf(names[n],NAME_SIZE,"%s",profiles[i].name);
         items[n]=names[n]; ++n;
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     items[n]=NEW_PROFILE;
     char title[64]; snprintf(title,sizeof(title),"Player %d: choose a profile",seat);
     prompt.seat=seat; prompt.count=n;

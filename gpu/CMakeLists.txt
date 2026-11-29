@@ -1,7 +1,17 @@
 # sanctuary GPU library: shadPS4 video core + shader recompiler + Gnm/VideoOut
 # drivers, adapted to the native_probe runtime through shims in shim/.
 cmake_minimum_required(VERSION 3.24)
-project(sanctuarygpu LANGUAGES C CXX)
+if(MSVC)
+    set(NEPHALEM_GPU_TARGET nephalemgpu)
+else()
+    set(NEPHALEM_GPU_TARGET sanctuarygpu)
+endif()
+project(${NEPHALEM_GPU_TARGET} LANGUAGES C CXX)
+if(MSVC)
+    if(NOT SANC_NATIVE_RENDERER OR NOT TARGET nephalem-native-gpu-bridges OR NOT TARGET nephalem-native-loader)
+        message(FATAL_ERROR "Use the native Visual Studio solution with SANC_NATIVE_RENDERER; no implicit ABI substitution.")
+    endif()
+endif()
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -9,7 +19,9 @@ if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 # Frame pointers keep the loader's thread dumps (watchdog, SIGUSR2 sampling) walkable.
-add_compile_options(-fno-omit-frame-pointer)
+if(NOT MSVC)
+    add_compile_options(-fno-omit-frame-pointer)
+endif()
 
 # sanctuary: link-time optimization (SANCTUARY_LTO, default on) and profile-guided optimization
 # (SANCTUARY_PGO: off, generate = instrumented build writing into SANCTUARY_PGO_DIR, use = build with that
@@ -27,6 +39,9 @@ if (SANCTUARY_LTO)
         message(WARNING "LTO unavailable: ${sanctuary_ipo_error}")
     endif()
 endif()
+if(MSVC AND NOT SANCTUARY_PGO STREQUAL "off")
+    message(FATAL_ERROR "GNU PGO profiles are not compatible with MSVC.")
+endif()
 if (SANCTUARY_PGO STREQUAL "generate")
     # Atomic counters: the GPU, recording, preparation and copy threads run the same code.
     add_compile_options(-fprofile-generate=${SANCTUARY_PGO_DIR} -fprofile-update=atomic)
@@ -42,7 +57,18 @@ endif()
 
 find_package(Vulkan REQUIRED)
 find_package(fmt REQUIRED)
-find_package(Boost REQUIRED)
+# The direct native SDK stages the complete official Boost header tree. Only
+# Boost headers are used here; no b2 or vcpkg source build is required.
+if(MSVC AND EXISTS "${SANC_NATIVE_DEPENDENCY_PREFIX}/include/boost/version.hpp")
+    if(NOT TARGET Boost::headers)
+        add_library(Boost::headers INTERFACE IMPORTED)
+        set_target_properties(Boost::headers PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "${SANC_NATIVE_DEPENDENCY_PREFIX}/include"
+            INTERFACE_COMPILE_DEFINITIONS "BOOST_ALL_NO_LIB")
+    endif()
+else()
+    find_package(Boost REQUIRED)
+endif()
 # sanctuary (Windows): MSYS2 has no magic_enum/miniz packages; the submodules are used instead.
 find_package(magic_enum QUIET)
 if (NOT magic_enum_FOUND)
@@ -60,11 +86,29 @@ if (NOT VulkanMemoryAllocator_FOUND)
     add_library(GPUOpen::VulkanMemoryAllocator ALIAS VulkanMemoryAllocator)
     target_include_directories(VulkanMemoryAllocator INTERFACE ${VMA_INCLUDE_DIR})
 endif()
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
-pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
-if (NOT WIN32)
-    pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+if(MSVC)
+    find_package(xxHash CONFIG REQUIRED)
+    find_package(SDL3 CONFIG REQUIRED)
+    set(SANC_XXHASH_TARGET xxHash::xxhash)
+    set(SANC_SDL_TARGET SDL3::SDL3)
+    find_path(SANC_FFMPEG_INCLUDE_DIR NAMES libavformat/avformat.h REQUIRED)
+    add_library(sanc-renderer-ffmpeg INTERFACE)
+    target_include_directories(sanc-renderer-ffmpeg INTERFACE "${SANC_FFMPEG_INCLUDE_DIR}")
+    foreach(component avformat avcodec avutil swscale swresample)
+        string(TOUPPER "${component}" component_upper)
+        find_library(SANC_${component_upper}_LIBRARY NAMES ${component} REQUIRED)
+        target_link_libraries(sanc-renderer-ffmpeg INTERFACE "${SANC_${component_upper}_LIBRARY}")
+    endforeach()
+    set(SANC_FFMPEG_TARGET sanc-renderer-ffmpeg)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
+    pkg_check_modules(SDL3 REQUIRED IMPORTED_TARGET sdl3)
+    set(SANC_XXHASH_TARGET PkgConfig::XXHASH)
+    set(SANC_SDL_TARGET PkgConfig::SDL3)
+    if (NOT WIN32)
+        pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
+    endif()
 endif()
 find_package(miniz QUIET)
 if (NOT miniz_FOUND)
@@ -78,7 +122,12 @@ if (NOT miniz_FOUND)
     add_library(miniz::miniz ALIAS miniz)
 endif()
 find_package(Zydis REQUIRED)
-find_program(GLSLANG_COMPILER NAMES glslang glslangValidator REQUIRED)
+if(MSVC)
+    find_program(GLSLANG_COMPILER NAMES glslangValidator.exe glslang.exe
+        HINTS "$ENV{VULKAN_SDK}/Bin" NO_DEFAULT_PATH REQUIRED)
+else()
+    find_program(GLSLANG_COMPILER NAMES glslang glslangValidator REQUIRED)
+endif()
 
 set(SIRIT_USE_SYSTEM_SPIRV_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/sirit EXCLUDE_FROM_ALL)
@@ -86,7 +135,9 @@ add_subdirectory(third_party/sirit EXCLUDE_FROM_ALL)
 # sanctuary: FSR 3.1 temporal upscaling / frame generation, native Vulkan (MIT, FireBurn/FSR-Vulkan).
 set(FFX_VK_PORTABLE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(FFX_VK_PORTABLE_BUILD_PROBE OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/fsr-vulkan EXCLUDE_FROM_ALL)
+set(SANCTUARY_FSR_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fsr-vulkan" CACHE PATH
+    "FSR source tree (defaults to the original patched submodule)")
+add_subdirectory("${SANCTUARY_FSR_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/third_party/fsr-vulkan" EXCLUDE_FROM_ALL)
 
 # Host shaders -> headers (same scheme as shadPS4's host_shaders/CMakeLists.txt).
 set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shadps4/video_core/host_shaders)
@@ -153,7 +204,10 @@ set(COMMON
     shadps4/common/string_util.cpp shadps4/common/thread.cpp shadps4/common/signal_context.cpp
     shim/common/logging/log.cpp)
 file(GLOB AVPLAYER CONFIGURE_DEPENDS shadps4/core/libraries/avplayer/*.cpp)
-pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+if(NOT MSVC)
+    pkg_check_modules(FFMPEG REQUIRED IMPORTED_TARGET libavformat libavcodec libavutil libswscale libswresample)
+    set(SANC_FFMPEG_TARGET PkgConfig::FFMPEG)
+endif()
 file(GLOB SHIM_SOURCES CONFIGURE_DEPENDS shim/*.cpp shim/*/*.cpp)
 # Windows: a DLL cannot leave the runtime_* symbols for sanctuary-probe.exe to resolve, so the
 # library is static there and linked into the executable.
@@ -162,12 +216,12 @@ if (WIN32)
 else()
     set(SANCTUARYGPU_KIND SHARED)
 endif()
-add_library(sanctuarygpu ${SANCTUARYGPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM_SOURCES}
+add_library(${NEPHALEM_GPU_TARGET} ${SANCTUARYGPU_KIND} ${VIDEO_CORE} ${RECOMPILER} ${COMMON} ${SHIM_SOURCES}
     shadps4/core/libraries/gnmdriver/gnmdriver.cpp
     shadps4/core/libraries/videoout/driver.cpp shadps4/core/libraries/videoout/video_out.cpp
     shadps4/core/libraries/kernel/equeue.cpp ${AVPLAYER}
     shadps4/core/libraries/videodec/video_utils.cpp)
-add_dependencies(sanctuarygpu host_shaders)
+add_dependencies(${NEPHALEM_GPU_TARGET} host_shaders)
 # The shader cache version follows the shader translator's sources (cmake/shader_sources_hash.cmake).
 file(GLOB_RECURSE SHADER_HASH_INPUTS CONFIGURE_DEPENDS shadps4/shader_recompiler/*.cpp
     shadps4/shader_recompiler/*.h shadps4/video_core/renderer_vulkan/vk_pipeline_cache.*
@@ -183,36 +237,62 @@ add_custom_command(OUTPUT ${SHADER_INCLUDE}/sanctuary_shader_hash.h
     DEPENDS ${SHADER_HASH_INPUTS} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/shader_sources_hash.cmake
     COMMENT "Hashing the shader translator's sources")
 add_custom_target(shader_sources_hash DEPENDS ${SHADER_INCLUDE}/sanctuary_shader_hash.h)
-add_dependencies(sanctuarygpu shader_sources_hash)
+add_dependencies(${NEPHALEM_GPU_TARGET} shader_sources_hash)
 # In-game settings menu: Dear ImGui (third_party/imgui, MIT) with its Vulkan backend, and an
 # embedded Cyrillic font (third_party/fonts).
-target_sources(sanctuarygpu PRIVATE third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
+target_sources(${NEPHALEM_GPU_TARGET} PRIVATE third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
     third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
     third_party/imgui/backends/imgui_impl_vulkan.cpp)
-target_include_directories(sanctuarygpu PRIVATE third_party/imgui third_party/imgui/backends)
-target_compile_definitions(sanctuarygpu PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES
+target_include_directories(${NEPHALEM_GPU_TARGET} PRIVATE third_party/imgui third_party/imgui/backends)
+target_compile_definitions(${NEPHALEM_GPU_TARGET} PRIVATE IMGUI_IMPL_VULKAN_NO_PROTOTYPES
     SANCTUARY_FONT_PATH="${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf")
 set_source_files_properties(shim/sanctuary_overlay.cpp PROPERTIES
     OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf)
-target_include_directories(sanctuarygpu PRIVATE shim shadps4 ${SHADER_INCLUDE} third_party/gcn/include third_party/half/include)
-target_compile_definitions(sanctuarygpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
-target_compile_options(sanctuarygpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
+target_include_directories(${NEPHALEM_GPU_TARGET} PRIVATE shim shadps4 ${SHADER_INCLUDE} third_party/gcn/include third_party/half/include)
+target_compile_definitions(${NEPHALEM_GPU_TARGET} PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
+if(MSVC)
+    target_compile_definitions(${NEPHALEM_GPU_TARGET} PRIVATE SANC_NATIVE_GPU_ABI=1 _CRT_SECURE_NO_WARNINGS
+        WINVER=0x0A00 _WIN32_WINNT=0x0A00)
+    target_compile_options(${NEPHALEM_GPU_TARGET} PRIVATE /utf-8 /Zc:__cplusplus /Zc:preprocessor /bigobj)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(FONT_HEADER "${SHADER_INCLUDE}/sanctuary_font_data.h")
+    add_custom_command(OUTPUT "${FONT_HEADER}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFont.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf" "${FONT_HEADER}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedFont.py" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/fonts/DejaVuSans.ttf"
+        VERBATIM)
+    add_custom_target(nephalem-renderer-font DEPENDS "${FONT_HEADER}")
+    add_dependencies(${NEPHALEM_GPU_TARGET} nephalem-renderer-font)
+else()
+    target_compile_options(${NEPHALEM_GPU_TARGET} PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
+endif()
 # Runtime symbols (runtime_memory_*, runtime_process_*) resolve against sanctuary-probe.
 if (NOT WIN32)
-    target_link_options(sanctuarygpu PRIVATE -Wl,--allow-shlib-undefined)
+    target_link_options(${NEPHALEM_GPU_TARGET} PRIVATE -Wl,--allow-shlib-undefined)
 endif()
-target_link_libraries(sanctuarygpu PRIVATE ffx-vulkan::portable ffx-vulkan::fsr4-v07-vulkan)
-target_link_libraries(sanctuarygpu PUBLIC Vulkan::Headers fmt::fmt Boost::headers magic_enum::magic_enum
-    tsl::robin_map GPUOpen::VulkanMemoryAllocator PkgConfig::XXHASH PkgConfig::SDL3 PkgConfig::FFMPEG miniz::miniz Zydis::Zydis sirit)
-target_include_directories(sanctuarygpu PRIVATE third_party/xbyak)
+target_link_libraries(${NEPHALEM_GPU_TARGET} PRIVATE ffx-vulkan::portable ffx-vulkan::fsr4-v07-vulkan)
+target_link_libraries(${NEPHALEM_GPU_TARGET} PUBLIC Vulkan::Headers fmt::fmt Boost::headers magic_enum::magic_enum
+    tsl::robin_map GPUOpen::VulkanMemoryAllocator ${SANC_XXHASH_TARGET} ${SANC_SDL_TARGET} ${SANC_FFMPEG_TARGET} miniz::miniz Zydis::Zydis sirit)
+target_include_directories(${NEPHALEM_GPU_TARGET} PRIVATE third_party/xbyak)
 if (WIN32)
     # Guest code is entered with the System V ABI; NOMINMAX/WIN32_LEAN_AND_MEAN keep
     # <windows.h> out of the way of std::min/max and the Vulkan/SDL headers.
-    target_compile_definitions(sanctuarygpu PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
-    target_compile_options(sanctuarygpu PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/sanctuary_win_compat.h)
-    target_link_libraries(sanctuarygpu PUBLIC Vulkan::Vulkan ws2_32 bcrypt ntdll synchronization winmm pdh)
+    target_compile_definitions(${NEPHALEM_GPU_TARGET} PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    if(MSVC)
+        target_compile_options(${NEPHALEM_GPU_TARGET} PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/shim/sanctuary_win_compat.h")
+        target_link_libraries(${NEPHALEM_GPU_TARGET} PUBLIC nephalem-native-gpu-bridges nephalem-native-loader nephalem-native-win-core)
+    else()
+        target_compile_options(${NEPHALEM_GPU_TARGET} PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/sanctuary_win_compat.h)
+    endif()
+    target_link_libraries(${NEPHALEM_GPU_TARGET} PUBLIC Vulkan::Vulkan ws2_32 bcrypt ntdll synchronization winmm pdh)
 else()
-    target_link_libraries(sanctuarygpu PUBLIC PkgConfig::X11)
+    target_link_libraries(${NEPHALEM_GPU_TARGET} PUBLIC PkgConfig::X11)
+endif()
+
+# Native build exposes the real renderer library for compilation, not a fake
+# or prematurely linked game executable. Legacy executable and tests remain below.
+if(MSVC)
+    return()
 endif()
 
 # sanctuary (Windows): sanctuarygpu is a static library there, so the loader and the HLE runtime are
@@ -235,7 +315,7 @@ if (WIN32)
     set_target_properties(sanctuary-probe PROPERTIES C_STANDARD 11 C_EXTENSIONS OFF)
     target_compile_options(sanctuary-probe PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror>)
     target_include_directories(sanctuary-probe PRIVATE .. ../src third_party/xbyak)
-    target_link_libraries(sanctuary-probe PRIVATE sanctuarygpu atrac9 Zydis::Zydis onecore bcrypt ws2_32 -pthread)
+    target_link_libraries(sanctuary-probe PRIVATE ${NEPHALEM_GPU_TARGET} atrac9 Zydis::Zydis onecore bcrypt ws2_32 -pthread)
     # The PS4 range (64 GiB - 1 TiB) must stay free: no high-entropy ASLR for heaps and stacks.
     # The guest main thread runs on the process stack: 16 MiB, committed (no stack probes).
     target_link_options(sanctuary-probe PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
@@ -300,7 +380,7 @@ add_executable(pipeline-binary-cache-test EXCLUDE_FROM_ALL ../tests/test_pipelin
     ../tests/test_gpu_runtime_stubs.cpp)
 target_compile_definitions(pipeline-binary-cache-test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(pipeline-binary-cache-test PRIVATE shim shadps4 third_party/gcn/include)
-target_link_libraries(pipeline-binary-cache-test PRIVATE sanctuarygpu)
+target_link_libraries(pipeline-binary-cache-test PRIVATE ${NEPHALEM_GPU_TARGET})
 target_compile_options(pipeline-binary-cache-test PRIVATE -fPIC)
 if (WIN32)
     target_sources(pipeline-binary-cache-test PRIVATE ../src/compat_win.c)
@@ -313,7 +393,7 @@ add_executable(pipeline-binary-initialization-test EXCLUDE_FROM_ALL
     ../tests/test_pipeline_binary_initialization.cpp ../tests/test_gpu_runtime_stubs.cpp)
 target_compile_definitions(pipeline-binary-initialization-test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(pipeline-binary-initialization-test PRIVATE shim shadps4 third_party/gcn/include)
-target_link_libraries(pipeline-binary-initialization-test PRIVATE sanctuarygpu)
+target_link_libraries(pipeline-binary-initialization-test PRIVATE ${NEPHALEM_GPU_TARGET})
 target_compile_options(pipeline-binary-initialization-test PRIVATE -fPIC)
 if (WIN32)
     target_sources(pipeline-binary-initialization-test PRIVATE ../src/compat_win.c)
@@ -329,7 +409,7 @@ target_compile_options(motion-history-test PRIVATE -UNDEBUG -Wall -Wextra -Werro
 target_include_directories(motion-history-test PRIVATE ..)
 add_executable(motion-shader-test EXCLUDE_FROM_ALL ../tests/test_motion_shaders.cpp ../tests/test_gpu_runtime_stubs.cpp)
 target_include_directories(motion-shader-test PRIVATE shim shadps4 third_party/gcn/include)
-target_link_libraries(motion-shader-test PRIVATE sanctuarygpu)
+target_link_libraries(motion-shader-test PRIVATE ${NEPHALEM_GPU_TARGET})
 add_executable(png-decode-test EXCLUDE_FROM_ALL ../tests/test_png_decode.cpp shim/sanctuary_png.cpp)
 target_compile_options(png-decode-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 target_link_libraries(png-decode-test PRIVATE PkgConfig::FFMPEG)
@@ -402,19 +482,19 @@ target_include_directories(scene-resolution-test PRIVATE shim shadps4 third_part
 target_compile_options(scene-resolution-test PRIVATE -UNDEBUG -fPIC)
 set_source_files_properties(../tests/test_scene_resolution.cpp PROPERTIES
     COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
-target_link_libraries(scene-resolution-test PRIVATE sanctuarygpu)
+target_link_libraries(scene-resolution-test PRIVATE ${NEPHALEM_GPU_TARGET})
 add_executable(taa-shader-test EXCLUDE_FROM_ALL ../tests/test_taa_shader.cpp ../tests/test_gpu_runtime_stubs.cpp)
 target_include_directories(taa-shader-test PRIVATE shim shadps4 ${SHADER_INCLUDE} third_party/gcn/include)
 target_compile_options(taa-shader-test PRIVATE -UNDEBUG -fPIC)
 set_source_files_properties(../tests/test_taa_shader.cpp PROPERTIES
     COMPILE_OPTIONS "-fvisibility=hidden;-fvisibility-inlines-hidden")
-target_link_libraries(taa-shader-test PRIVATE sanctuarygpu)
+target_link_libraries(taa-shader-test PRIVATE ${NEPHALEM_GPU_TARGET})
 add_dependencies(taa-shader-test host_shaders)
 
 add_executable(camera-motion-test EXCLUDE_FROM_ALL ../tests/test_camera_motion.cpp ../tests/test_gpu_runtime_stubs.cpp)
 target_include_directories(camera-motion-test PRIVATE shim shadps4 ${SHADER_INCLUDE} third_party/gcn/include)
 target_compile_options(camera-motion-test PRIVATE -UNDEBUG -fPIC)
-target_link_libraries(camera-motion-test PRIVATE sanctuarygpu)
+target_link_libraries(camera-motion-test PRIVATE ${NEPHALEM_GPU_TARGET})
 add_dependencies(camera-motion-test host_shaders)
 
 # sanctuary: FSR 4 benchmark outside the game (tools/fsr4_bench.cpp): ninja -C out/gpu fsr4-bench.

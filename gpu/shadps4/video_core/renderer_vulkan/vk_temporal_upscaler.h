@@ -14,6 +14,7 @@
 
 #include <array>
 #include <chrono>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -26,6 +27,7 @@
 #include "video_core/texture_cache/image.h"
 
 struct FfxVkPortableUpscaleContext;
+struct FfxVkPortableUpscaleDispatchInfo;
 
 namespace VideoCore {
 class TextureCache;
@@ -33,6 +35,7 @@ class TextureCache;
 
 namespace Vulkan {
 
+class Fsr316;
 class Instance;
 class Scheduler;
 class Runtime;
@@ -324,6 +327,9 @@ private:
     void NoteFrameGenInputs(u32 w, u32 h, float frame_ms, bool was_reset);
     std::unordered_map<VAddr, DisplayImage> displays;
     FfxVkPortableUpscaleContext* context = nullptr;
+    std::unique_ptr<Fsr316> fsr316;
+    std::deque<u64> fsr316_ticks;
+    bool RecordFsr3(const FfxVkPortableUpscaleDispatchInfo& info);
     bool resources_ready = false; ///< images below match width/height/out size
     bool resources_fsr4 = false;  ///< made for FSR 4 (no FSR 3 context)
     bool resources_taa = false;

@@ -160,7 +160,9 @@ int Ngs2DestroyRack(Ngs2Rack& rack, Ngs2ContextBufferInfo* outBufferInfo) {
     return Ngs2ReleaseBuffer(allocator, bufferInfo, outBufferInfo);
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(default)
+#endif
 
 extern "C" {
 
@@ -189,7 +191,7 @@ int APS5_VABI sceNgs2RackCreateWithAllocator(uintptr_t system_handle, uint32_t r
     Ngs2ContextBufferInfo bufferInfo{};
     bufferInfo.host_buffer_size = sizeof(Ngs2Rack);
     bufferInfo.user_data = allocator->user_data;
-    const int result = allocator->alloc_handler(&bufferInfo);
+    const int result = Ngs2GuestCallback(allocator->alloc_handler, &bufferInfo);
     if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the allocator handler failed with " + std::to_string(result));
     return CreateRack(system_handle, rack_id, options, bufferInfo, *allocator, handle);
 }
@@ -289,4 +291,6 @@ int APS5_VABI sceNgs2RackUnlock(uintptr_t rack_handle) {
 
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility pop
+#endif

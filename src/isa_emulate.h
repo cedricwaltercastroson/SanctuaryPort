@@ -5,8 +5,14 @@
 #ifndef SANCTUARY_ISA_EMULATE_H
 #define SANCTUARY_ISA_EMULATE_H
 #include <stdint.h>
+#ifdef SANC_NATIVE_ISA
+#include "abi/native_module.h"
+#define SANC_ISA_CALL SANC_MODULE_DEF
+#else
 #ifndef ABI               /* same as runtime.h, which needs sigjmp_buf (_GNU_SOURCE) */
 #define ABI __attribute__((sysv_abi))
+#endif
+#define SANC_ISA_CALL ABI
 #endif
 
 enum { ISA_MOVBE_LOAD = 1, ISA_MOVBE_STORE, ISA_LZCNT, ISA_TZCNT, ISA_ANDN, ISA_BEXTR, ISA_BLSI, ISA_BLSMSK, ISA_BLSR, ISA_VCVTPH2PS, ISA_VCVTPS2PH };
@@ -28,7 +34,7 @@ enum { ISA_CF = 1u << 0, ISA_ZF = 1u << 6, ISA_SF = 1u << 7, ISA_OF = 1u << 11 }
 /* Memory operands with mem_flags & ISA_MEM_RIP_RELATIVE address image + disp. */
 void isa_emulate_set_image(unsigned char *image);
 /* Executes the site's instruction on regs (spec 5.6). */
-void ABI isa_emulate(const IsaSite *site, IsaRegs *regs);
+void SANC_ISA_CALL isa_emulate(const IsaSite *site, IsaRegs *regs);
 /* Flags the instruction defines (the test compares only these). */
 uint64_t isa_defined_flags(uint8_t kind);
 

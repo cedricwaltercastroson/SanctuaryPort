@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <utility>
 
 namespace SanctuarySettings {
 
@@ -25,7 +26,41 @@ float Clamp(float v, float lo, float hi) {
     return std::clamp(v, lo, hi);
 }
 
+std::string Trim(std::string_view text) {
+    const auto first = text.find_first_not_of(" \t\r\n");
+    if (first == text.npos) return {};
+    return std::string(text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1));
+}
+
+std::string KeyOf(const std::string& line) {
+    std::string_view text(line);
+    if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    const auto eq = text.find('=');
+    if (eq == text.npos) return {};
+    auto key = Trim(text.substr(0, eq));
+    return key.empty() || key[0] == '#' || key[0] == ';' ? std::string{} : key;
+}
+
+bool LauncherOwnsHud() {
+    const char* native = std::getenv("SANCTUARY_NATIVE_MSVC");
+    return native && std::strcmp(native, "1") == 0;
+}
+
+// Match the launcher's decimal-only validation and neutral fallback.
+int ColourPercent(std::string_view value, int lo, int hi) {
+    if (value.empty() || value.size() > 5) return 100;
+    int n = 0;
+    for (char c : value) {
+        if (c < '0' || c > '9') return 100;
+        n = n * 10 + c - '0';
+    }
+    return n >= lo && n <= hi ? n : 100;
+}
+
 void Set(Values& v, const std::string& key, const std::string& value) {
+    if (key == "colour_brightness") { v.colour_brightness = ColourPercent(value, 50, 200); return; }
+    if (key == "colour_gamma") { v.colour_gamma = ColourPercent(value, 50, 200); return; }
+    if (key == "colour_saturation") { v.colour_saturation = ColourPercent(value, 0, 200); return; }
     const float f = float(std::atof(value.c_str()));
     const int i = std::atoi(value.c_str());
     static const char* const overlay_keys[] = {"overlay_fps", "overlay_frametime", "overlay_upscaler",
@@ -51,10 +86,6 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     }
     if (key == "overlay_layout") {
         v.overlay_layout = i == 1 ? 1 : 0;
-        return;
-    }
-    if (key == "menu_tab") {
-        v.menu_tab = i >= 0 && i <= 3 ? i : 0;
         return;
     }
     // SanctuaryPort: Diablo III's temporal anti-aliasing (off / fsr3). The older `upscaler` key
@@ -162,19 +193,19 @@ Values& Get() {
 
 void Load() {
     auto& v = Get();
-    if (FILE* file = std::fopen(Path(), "r")) {
-        char line[256];
-        while (std::fgets(line, sizeof(line), file)) {
-            std::string text{line};
-            text.erase(text.find_last_not_of(" \t\r\n") + 1);
-            const auto eq = text.find('=');
-            if (text.empty() || text[0] == '#' || eq == std::string::npos) {
-                continue;
-            }
-            Set(v, text.substr(0, eq), text.substr(eq + 1));
+    v.colour_brightness = 100;
+    v.colour_gamma = 100;
+    v.colour_saturation = 100;
+    // Read complete lines; use the same BOM, whitespace and comment rules as the launcher.
+    std::ifstream file(Path(), std::ios::binary);
+    if (file) {
+        for (std::string line; std::getline(file, line);) {
+            const auto key = KeyOf(line);
+            if (!key.empty()) Set(v, key, Trim(std::string_view(line).substr(line.find('=') + 1)));
         }
-        std::fclose(file);
         std::printf("Settings: %s\n", Path());
+    } else {
+        std::printf("Settings: cannot read %s; using defaults\n", Path());
     }
     // Environment overrides (scripts, A/B tests).
     if (const char* env = std::getenv("SANCTUARY_UPSCALER")) {
@@ -200,6 +231,13 @@ void Load() {
     for (const auto& [env, key] : env_keys) {
         if (const char* value = std::getenv(env); value && value[0]) {
             Set(v, key, value);
+        }
+    }
+    // Native NEPHALEM's verified guest render size is authoritative. A stale or
+    // edited INI must never cause the host window to use a different aspect.
+    if (const char* native = std::getenv("SANCTUARY_NATIVE_MSVC"); native && std::strcmp(native, "1") == 0) {
+        if (const char* selected = std::getenv("SANCTUARY_NEPHALEM_RENDER_RESOLUTION"); selected && selected[0]) {
+            v.render_resolution = SanctuaryGraphics::ParseResolution(selected);
         }
     }
     v.startup_preset = v.preset;
@@ -273,24 +311,20 @@ bool ResolutionNeedsRestart() {
          (v.upscaler == UpscalerTaa) != (v.startup_upscaler == UpscalerTaa));
 }
 
-// The lines of `path` that hold a key (`key=value`), whole whatever their length.
+// Preserve unknown entries, comments and blank lines when the runtime saves settings.
 static std::vector<std::string> KeyLines(const std::string& path) {
     std::vector<std::string> lines;
     std::ifstream in(path);
     for (std::string line; std::getline(in, line);) {
+        if (lines.empty() && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty() && line[0] != '#' && line.find('=') != std::string::npos) lines.push_back(line);
+        lines.push_back(line);
     }
     return lines;
 }
 
-static std::string KeyOf(const std::string& line) {
-    return line.substr(0, line.find('='));
-}
-
-// sanctuary: the file holds the launcher's keys too (frame_rate, vertical_sync, dynamic_resolution,
-// glyph_style, frame_stats, unlock_cosmetics...), which this menu does not know. They are kept: the
-// menu's keys are written to a new file, the other lines of the old one follow, and the new file
+// Preserve launcher-owned and unknown INI keys. Runtime keys are written to a new file,
+// the other lines of the old one follow, and the new file
 // replaces the old in one rename, so a crash midway leaves the old file whole (GitHub PR #40, by
 // thanosdk28: a save from the menu dropped them, and 120 FPS or V-Sync were gone next start).
 static void SaveOwnKeys(FILE* file);
@@ -307,9 +341,13 @@ void Save() {
     SaveOwnKeys(file);
     std::fclose(file);
     std::vector<std::string> written;
-    for (const std::string& line : KeyLines(fresh)) written.push_back(KeyOf(line));
+    for (const std::string& line : KeyLines(fresh)) {
+        if (auto key = KeyOf(line); !key.empty()) written.push_back(std::move(key));
+    }
     if (FILE* append = std::fopen(fresh.c_str(), "a")) {
         for (const std::string& line : previous) {
+            if (line == "# sanctuary settings (in-game menu: Insert / R3+L2)" ||
+                line == "# NEPHALEM settings (launcher)" || KeyOf(line) == "menu_tab") continue;
             if (std::find(written.begin(), written.end(), KeyOf(line)) == written.end()) {
                 std::fprintf(append, "%s\n", line.c_str());
             }
@@ -327,25 +365,28 @@ void Save() {
 static void SaveOwnKeys(FILE* file) {
     const auto& v = Get();
     std::fprintf(file,
-                 "# sanctuary settings (in-game menu: Insert / R3+L2)\n"
+                 "# NEPHALEM settings (launcher)\n"
                  "temporal_aa=%s\npreset=%d\nsharpen=%d\nsharpness=%.2f\njitter=%d\n"
                  "reactive=%d\nobject_motion=%d\nframe_generation=%d\nreactive_scale=%.2f\nreactive_threshold=%.2f\nreactive_max=%.2f\n"
-                 "debug_view=%d\nshow_fps=%d\nfsr4_auto_exposure=%d\nfsr4_invert_jitter=%d\n",
+                 "debug_view=%d\nfsr4_auto_exposure=%d\nfsr4_invert_jitter=%d\n",
                  v.upscaler == UpscalerFsr3 ? "fsr3" : "off", v.preset.load(), int(v.sharpen.load()),
                  v.sharpness.load(), int(v.jitter.load()), int(v.reactive.load()),
                  int(v.object_motion.load()), int(v.frame_generation.load()),
                  v.reactive_scale.load(), v.reactive_threshold.load(), v.reactive_max.load(),
-                 v.debug_view.load(), int(v.show_fps.load()),
+                 v.debug_view.load(),
                  int(v.fsr4_auto_exposure.load()), int(v.fsr4_invert_jitter.load()));
     std::fprintf(file, "output_res=%dx%d\n", OutputWidths[v.output_res], OutputHeights[v.output_res]);
-    std::fprintf(file,
+    if (!LauncherOwnsHud()) {
+        std::fprintf(file, "show_fps=%d\n", int(v.show_fps.load()));
+        std::fprintf(file,
                  "overlay_fps=%d\noverlay_frametime=%d\noverlay_upscaler=%d\noverlay_gpu=%d\n"
                  "overlay_cpu=%d\noverlay_ram=%d\noverlay_vram=%d\noverlay_scale=%d\noverlay_corner=%d\n"
-                 "overlay_opacity=%d\noverlay_layout=%d\nmenu_tab=%d\n",
+                 "overlay_opacity=%d\noverlay_layout=%d\n",
                  int(v.overlay_items >> 0 & 1), int(v.overlay_items >> 1 & 1), int(v.overlay_items >> 2 & 1),
                  int(v.overlay_items >> 3 & 1), int(v.overlay_items >> 4 & 1), int(v.overlay_items >> 5 & 1),
                  int(v.overlay_items >> 6 & 1), v.overlay_scale.load(), v.overlay_corner.load(),
-                 v.overlay_opacity.load(), v.overlay_layout.load(), v.menu_tab.load());
+                 v.overlay_opacity.load(), v.overlay_layout.load());
+    }
     const std::vector<std::string> resolution_names = SanctuaryGraphics::ResolutionNames();
     std::fprintf(file,
                  "display_mode=%s\nvsync=%d\nfps_limit=%d\nasync_shaders=%d\n"

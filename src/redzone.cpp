@@ -16,6 +16,9 @@
 // shadps4-emu/shadPS4#4802, GPL-2.0-or-later) at commit dff1aad, without its CPU-instruction
 // patches (TCB accesses: bbport rewrites them in link_modules.py; SSE4a: unused by Bloodborne).
 #include "redzone.h"
+#ifdef SANC_NATIVE_LOADER
+#include "abi/native_guest_call.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -43,8 +46,12 @@
 #define PROT_WRITE 2
 #endif
 
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
 
 extern "C" void* runtime_low_map(size_t size, int prot);
@@ -1360,8 +1367,13 @@ int ProbeRedZoneClobbering() {
         RedZoneProbe probe(shift);
         DWORD old;
         VirtualProtect(probe_page, 4096, PAGE_READONLY, &old);
+#ifdef SANC_NATIVE_LOADER
+        const int distance = static_cast<int>(sanc_guest_call3(
+            reinterpret_cast<uintptr_t>(probe.getCode()), reinterpret_cast<uintptr_t>(probe_page),0,0));
+#else
         const int distance =
             reinterpret_cast<int(__attribute__((sysv_abi)) *)(u8*)>(const_cast<u8*>(probe.getCode()))(probe_page);
+#endif
         if (distance && (!closest || distance < closest)) closest = distance;
     }
     RemoveVectoredExceptionHandler(handler);

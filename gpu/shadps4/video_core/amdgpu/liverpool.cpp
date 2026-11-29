@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <chrono>
-#include <pthread.h>
 #ifndef _WIN32
+#include <pthread.h>
 #include <sys/resource.h>
 #endif
 #include <time.h>

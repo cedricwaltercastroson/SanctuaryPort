@@ -20,6 +20,122 @@ class GraphicsOptionsTest(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_match_desktop_aspect_without_increasing_pixel_budget(self):
+        for desktop, expected in [('3440x1440', '2150x900'), ('2560x1080', '2176x918'),
+                                  ('5120x1440', '2688x756'), ('1920x1200', '1808x1130'),
+                                  ('2560x1440', 'native'), ('1280x1024', '1280x1024')]:
+            with self.subTest(desktop=desktop):
+                result = g.match_display_resolution('native', desktop)
+                self.assertEqual(result, expected)
+                w, h = g.resolution_size(result)
+                dw, dh = g.resolution_size(desktop)
+                self.assertEqual(w * dh, h * dw)
+                self.assertLessEqual(w * h, 1920 * 1080)
+        for desktop in ('', 'invalid', '1080x1920', '8000x4000', '3441x1440'):
+            self.assertIsNone(g.match_display_resolution('native', desktop))
+        self.assertEqual(g.match_display_resolution('1440p', '3440x1440'), '2924x1224')
+
+    def test_match_desktop_uses_game_patch_and_rolls_back(self):
+        self.ini.write_text('render_resolution=native\nengine_fps=120\nshow_fps=1\n', encoding='utf-8')
+        options, reverted = g.prepare(self.ini, self.state, display_size='3440x1440')
+        self.assertFalse(reverted)
+        self.assertEqual(options['render_resolution'], '2150x900')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '1')
+        self.assertEqual(g.read_ini(self.ini)['show_fps'], '1')
+        self.assertEqual(json.loads(self.state.read_text())['last_good']['render_resolution'], 'native')
+        presets = patches.preset_choices(Path(__file__).resolve().parents[1] / 'patches/Diablo_III.xml', '01.47')
+        names, values, chosen = g.with_values(g.patch_names([], options), presets)
+        self.assertIn(g.RESOLUTION_PATCH, names)
+        self.assertEqual(values['render_width'], '2150')
+        self.assertEqual(values['render_height'], '900')
+        self.assertEqual(values['camera_aspect'], '1')
+        self.assertEqual(chosen[g.RESOLUTION_PATCH], 'Resolution Patch - 2150x900')
+        recovered, reverted = g.prepare(self.ini, self.state, display_size='3440x1440')
+        self.assertTrue(reverted)
+        self.assertEqual(recovered['render_resolution'], 'native')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '0')
+
+    def test_match_desktop_rematches_pending_manual_restart(self):
+        self.ini.write_text('render_resolution=1440p\n', encoding='utf-8')
+        g.prepare(self.ini, self.state)
+        g.write_keys(self.ini, {'render_resolution': '4K', 'restart_unconfirmed': '1'})
+        options, reverted = g.prepare(self.ini, self.state, display_size='3440x1440')
+        self.assertFalse(reverted)
+        self.assertEqual(options['render_resolution'], '3440x1440')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '1')
+        self.assertEqual(json.loads(self.state.read_text())['last_good']['render_resolution'], '1440p')
+
+    def test_confirmed_match_redetects_changed_desktop(self):
+        self.ini.write_text('render_resolution=native\nengine_fps=120\n', encoding='utf-8')
+        first, _ = g.prepare(self.ini, self.state, display_size='3440x1440')
+        g.write_keys(self.ini, {'restart_unconfirmed': '0'})
+        same, reverted = g.prepare(self.ini, self.state, display_size='3440x1440')
+        self.assertEqual(first, same)
+        self.assertFalse(reverted)
+        second, reverted = g.prepare(self.ini, self.state, display_size='1920x1080')
+        self.assertFalse(reverted)
+        w, h = g.resolution_size(second['render_resolution'])
+        self.assertEqual(w * 9, h * 16)
+        self.assertEqual(second['engine_fps'], '120')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '1')
+
+    def test_native_fixed_budget_ignores_legacy_size_and_prevents_shrink(self):
+        self.ini.write_text('render_resolution=4K\nshow_fps=1\n', encoding='utf-8')
+        for desktop, expected in [('3440x1440','2150x900'), ('1920x1080','native'),
+                                  ('3440x1440','2150x900'), ('3440x1440','2150x900')]:
+            options, reverted = g.prepare(self.ini, self.state, display_size=desktop, fixed_native_budget=True)
+            self.assertFalse(reverted)
+            self.assertEqual(options['render_resolution'], expected)
+            g.write_keys(self.ini, {'restart_unconfirmed':'0'})
+        self.assertEqual(g.read_ini(self.ini)['show_fps'], '1')
+        # Detection failure reuses a measured desktop, never a manual render size.
+        g.write_keys(self.ini, {'render_resolution': '4K'})
+        opts, reverted = g.prepare(self.ini, self.state, fixed_native_budget=True)
+        self.assertFalse(reverted)
+        self.assertEqual(opts['render_resolution'], '2150x900')
+        opts, reverted = g.prepare(self.ini, self.state, fixed_native_budget=True)
+        self.assertTrue(reverted)
+        self.assertEqual(opts['render_resolution'], '2150x900')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '0')
+
+    def test_native_recovery_preserves_current_aspect_and_other_options(self):
+        self.ini.write_text('render_resolution=native\nengine_fps=120\n', encoding='utf-8')
+        g.prepare(self.ini, self.state, display_size='3440x1440', fixed_native_budget=True)
+        g.write_keys(self.ini, {'engine_fps': '240'})
+        opts, reverted = g.prepare(self.ini, self.state, display_size='2560x1080', fixed_native_budget=True)
+        self.assertTrue(reverted)
+        self.assertEqual(opts['render_resolution'], '2176x918')
+        self.assertEqual(opts['engine_fps'], '120')
+        self.assertEqual(g.read_ini(self.ini)['render_resolution'], '2176x918')
+        self.assertEqual(g.read_ini(self.ini)['restart_unconfirmed'], '0')
+        self.assertEqual(json.loads(self.state.read_text())['automatic_display'], '2560x1080')
+
+    def test_native_unknown_desktop_never_uses_manual_ini(self):
+        self.ini.write_text('render_resolution=3440x1440\n', encoding='utf-8')
+        for desktop in (None, '1080x1920', 'invalid'):
+            with self.subTest(desktop=desktop), self.assertRaises(ValueError):
+                g.prepare(self.ini, self.state, display_size=desktop, fixed_native_budget=True)
+            self.assertEqual(g.read_ini(self.ini)['render_resolution'], '3440x1440')
+            self.assertFalse(self.state.exists())
+        g.prepare(self.ini, self.state, display_size='3440x1440', fixed_native_budget=True)
+        # An actual unsupported current mode must not reuse a stale cached aspect.
+        with self.assertRaises(ValueError):
+            g.prepare(self.ini, self.state, display_size='1080x1920', fixed_native_budget=True)
+
+    def test_native_manual_override_is_ignored_even_on_16_9(self):
+        self.ini.write_text('render_resolution=invalid\n', encoding='utf-8')
+        opts, reverted = g.prepare(self.ini, self.state, display_size='2560x1440', fixed_native_budget=True)
+        self.assertFalse(reverted)
+        self.assertEqual(opts['render_resolution'], 'native')
+        self.assertEqual(g.read_ini(self.ini)['render_resolution'], 'native')
+
+    def test_ini_bom_and_comments_match_native_settings(self):
+        self.ini.write_bytes(b'\xef\xbb\xbf show_fps = 1\r\n; overlay_fps=0\r\n# overlay_gpu=0\r\n')
+        self.assertEqual(g.read_ini(self.ini), {'show_fps': '1'})
+        g.write_keys(self.ini, {'show_fps': '0'})
+        self.assertEqual(g.read_ini(self.ini), {'show_fps': '0'})
+        self.assertIn('; overlay_fps=0', self.ini.read_text())
+
     def test_defaults_and_invalid_values(self):
         self.ini.write_text(
             'render_resolution=8K\nengine_fps=90\nstale_readback=yes\n',
@@ -483,6 +599,26 @@ class PcCameraZoomTest(unittest.TestCase):
         self.assertEqual(g.pc_camera_zoom_names(chosen, {'pc_camera_zoom': '1'}),
                          ['Event: Darkening of Tristram', 'PC Camera Zoom'])
         self.assertEqual(g.pc_camera_zoom_names([], {'pc_camera_zoom': '1'}), ['PC Camera Zoom'])
+
+    def test_native_default_preserves_explicit_override(self):
+        other = 'Event: Darkening of Tristram'
+        for names in ([other], [other, g.PC_CAMERA_ZOOM, g.PC_CAMERA_ZOOM]):
+            self.assertEqual(g.pc_camera_zoom_names(names, {}, default=True), [other, g.PC_CAMERA_ZOOM])
+            self.assertEqual(g.pc_camera_zoom_names(names, {'pc_camera_zoom': '0'}, default=True), [other])
+            self.assertEqual(g.pc_camera_zoom_names(names, {'pc_camera_zoom': '1'}, default=True),
+                             [other, g.PC_CAMERA_ZOOM])
+            self.assertEqual(g.pc_camera_zoom_names(names, {'pc_camera_zoom': 'invalid'}, default=True), [other])
+
+    def test_native_camera_default_coexists_with_widescreen(self):
+        options = dict(g.DEFAULTS, render_resolution='2150x900')
+        names = g.pc_camera_zoom_names(g.patch_names([], options), {}, default=True)
+        self.assertIn('Resolution Patch - 2150x900', names)
+        self.assertIn(g.PC_CAMERA_ZOOM, names)
+        presets = patches.preset_choices(paths.ROOT / 'patches/Diablo_III.xml', '01.47')
+        names, values, _ = g.with_values(names, presets)
+        self.assertIn(g.RESOLUTION_PATCH, names)
+        self.assertIn(g.PC_CAMERA_ZOOM, names)
+        self.assertEqual(values['camera_aspect'], '1')
 
 
 class WindowSizeTest(unittest.TestCase):

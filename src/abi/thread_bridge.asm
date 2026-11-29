@@ -1,0 +1,48 @@
+; SPDX-License-Identifier: GPL-2.0-only
+.code
+include scalar_bridge.inc
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_self, sanc_host_thread_thread_self, 0
+SANC_SCALAR_BRIDGE sanc_guest_thread_guest_error, sanc_host_thread_guest_error, 0
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_init, sanc_host_thread_attr_init, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_destroy, sanc_host_thread_attr_destroy, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_get, sanc_host_thread_attr_get, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_stack, sanc_host_thread_attr_set_stack, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_get_stack, sanc_host_thread_attr_get_stack, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_detach, sanc_host_thread_attr_set_detach, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_get_detach, sanc_host_thread_attr_get_detach, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_policy, sanc_host_thread_attr_set_policy, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_inherit, sanc_host_thread_attr_set_inherit, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_param, sanc_host_thread_attr_set_param, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_get_param, sanc_host_thread_attr_get_param, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_affinity, sanc_host_thread_attr_set_affinity, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_affinity, sanc_host_thread_attr_affinity, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_attr_set_guard, sanc_host_thread_attr_set_guard, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_create, sanc_host_thread_thread_create, 5
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_join, sanc_host_thread_thread_join, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_detach, sanc_host_thread_thread_detach, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_exit, sanc_host_thread_thread_exit, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_yield, sanc_host_thread_thread_yield, 0
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_get_prio, sanc_host_thread_thread_get_prio, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_set_prio, sanc_host_thread_thread_set_prio, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_set_affinity, sanc_host_thread_thread_set_affinity, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_get_affinity, sanc_host_thread_thread_get_affinity, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_rename, sanc_host_thread_thread_rename, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_thread_equal, sanc_host_thread_thread_equal, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_attr_init, sanc_host_thread_posix_attr_init, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_attr_destroy, sanc_host_thread_posix_attr_destroy, 1
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_attr_set_detach, sanc_host_thread_posix_attr_set_detach, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_attr_set_stack, sanc_host_thread_posix_attr_set_stack, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_attr_set_param, sanc_host_thread_posix_attr_set_param, 2
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_create, sanc_host_thread_posix_create, 4
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_create_name, sanc_host_thread_posix_create_name, 5
+SANC_SCALAR_BRIDGE sanc_guest_thread_posix_join, sanc_host_thread_posix_join, 2
+PUBLIC sanc_thread_fpu
+sanc_thread_fpu PROC
+    ; The caller supplies Win64 home space; keep this a leaf routine.
+    mov DWORD PTR [rsp+8], ecx
+    mov WORD PTR [rsp+12], dx
+    ldmxcsr DWORD PTR [rsp+8]
+    fldcw WORD PTR [rsp+12]
+    ret
+sanc_thread_fpu ENDP
+END

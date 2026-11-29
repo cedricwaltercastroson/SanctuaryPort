@@ -14,12 +14,18 @@ name=SanctuaryPort-windows
 case $(uname -s) in
 MINGW*|MSYS*)
     source ./msys2-env.sh
-    [[ -f out/sanctuary-probe.exe && -f out/sanctuary-gpu-capabilities.exe && -f out/sanctuary-play.exe ]] ||
+    exes=${SANCTUARY_WINDOWS_BUILD_DIR:-out}
+    [[ -f $exes/sanctuary-probe.exe && -f $exes/sanctuary-gpu-capabilities.exe && -f $exes/sanctuary-play.exe ]] ||
         { echo 'Build first: bash build.sh' >&2; exit 1; }
-    exes=out
-    dlls=${MSYS2_ROOT:-/c/msys64}/clang64/bin
-    (cd launcher-rust && cargo build --release)
-    launcher=launcher-rust/target/release/sanctuaryport-launcher.exe
+    dlls=$msys2_root/clang64/bin
+    if [[ -n ${SANCTUARY_WINDOWS_LAUNCHER:-} ]]; then
+        # Explicit prebuilt launcher supplied by the Visual Studio/MSVC workflow.
+        launcher=$SANCTUARY_WINDOWS_LAUNCHER
+        [[ -f $launcher ]] || { echo "Missing prebuilt launcher: $launcher" >&2; exit 1; }
+    else
+        (cd launcher-rust && cargo build --release)
+        launcher=launcher-rust/target/release/sanctuaryport-launcher.exe
+    fi
     ;;
 *)
     bash packaging/windows/cross-build.sh
@@ -35,11 +41,24 @@ esac
 
 # The package is assembled in a fresh staging folder and zipped from there; dist/$name (a
 # playable copy that may hold saves and settings) is only refreshed afterwards.
-dest=out/stage/$name
-rm -rf -- out/stage
+play_exe=${SANCTUARY_WINDOWS_PLAY_EXE:-$exes/sanctuary-play.exe}
+[[ -f $play_exe ]] || { echo "Missing shortcut executable: $play_exe" >&2; exit 1; }
+# The opt-in Visual Studio build writes to a separate directory and NEVER refreshes an
+# existing playable tree or removes existing saves. Default upstream packaging is unchanged.
+if [[ -n ${SANCTUARY_WINDOWS_PACKAGE_OUTPUT:-} ]]; then
+    package_output=$SANCTUARY_WINDOWS_PACKAGE_OUTPUT
+    mkdir -p -- "$package_output"
+    stage=$(mktemp -d "$package_output/.stage.XXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+else
+    package_output=dist
+    stage=out/stage
+    rm -rf -- "$stage"
+fi
+dest=$stage/$name
 mkdir -p "$dest/bin"
 llvm-strip -o "$dest/SanctuaryPort.exe" "$launcher"
-llvm-strip -o "$dest/Play SanctuaryPort.exe" "$exes/sanctuary-play.exe"
+llvm-strip -o "$dest/Play SanctuaryPort.exe" "$play_exe"
 # The executables without debug information (the build folder keeps the symbols).
 for exe in sanctuary-probe.exe sanctuary-gpu-capabilities.exe; do
     llvm-strip --strip-debug -o "$dest/bin/$exe" "$exes/$exe"
@@ -51,7 +70,9 @@ queue=("$dest/bin/sanctuary-probe.exe" "$dest/bin/sanctuary-gpu-capabilities.exe
 while ((${#queue[@]})); do
     file=${queue[0]}
     queue=("${queue[@]:1}")
+    imports=$(llvm-objdump -p "$file" | awk '/DLL Name:/ {print $3}')
     while read -r dll; do
+        [[ -n $dll ]] || continue
         key=${dll,,}
         [[ -n ${seen[$key]:-} ]] && continue
         seen[$key]=1
@@ -60,7 +81,7 @@ while ((${#queue[@]})); do
             cp "$found" "$dest/bin/"
             queue+=("$found")
         fi
-    done < <(llvm-objdump -p "$file" | awk '/DLL Name:/ {print $3}')
+    done <<< "$imports"
 done
 python3 -I packaging/windows/fetch_python.py out/win/cache "$dest/python"
 mkdir -p "$dest/launcher" "$dest/assets"
@@ -73,6 +94,9 @@ cp -r scripts patches "$dest/"
 cp run.py LICENSE README.md COMO_JOGAR.md packaging/windows/README-Windows.txt "$dest/"
 # RecompLauncher reads this next to the executable.
 cp recomplauncher.json "$dest/"
+if [[ -n ${SANCTUARY_WINDOWS_BACKEND_LABEL:-} ]]; then
+    printf '%s\n' "$SANCTUARY_WINDOWS_BACKEND_LABEL" > "$dest/BUILD-BACKEND.txt"
+fi
 find "$dest" -name __pycache__ -prune -exec rm -r {} +
 # No game files and nothing a player made (saves, shader caches built from the game's shaders,
 # settings, logs) may ship: stop when one is found.
@@ -85,9 +109,9 @@ if [[ -n $forbidden ]]; then
     echo "$forbidden" >&2
     exit 1
 fi
-mkdir -p dist
-rm -f "dist/$name.zip"
-python3 -I - "out/stage" "$name" "dist/$name.zip" <<'EOF'
+mkdir -p "$package_output"
+# Write to the fresh staging area before publishing the archive; failure leaves the previous ZIP intact.
+python3 -I - "$stage" "$name" "$stage/$name.zip" <<'EOF'
 import sys, zipfile
 from pathlib import Path
 stage, name, out = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -95,6 +119,11 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as archive
     for path in sorted((stage / name).rglob('*')):
         archive.write(path, path.relative_to(stage))
 EOF
+mv -f -- "$stage/$name.zip" "$package_output/$name.zip"
+if [[ -n ${SANCTUARY_WINDOWS_PACKAGE_OUTPUT:-} ]]; then
+    echo "Package: $package_output/$name.zip (existing playable trees left untouched)"
+    exit 0
+fi
 
 # Refresh dist/$name, keeping what players create there (saves, settings, mods).
 play=dist/$name

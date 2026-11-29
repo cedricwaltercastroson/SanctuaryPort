@@ -10,7 +10,7 @@ from patches import (compile_patches, external_patches, external_selection, comp
                      resolution_names, default_enabled)
 
 DIABLO = ROOT / 'patches/Diablo_III.xml'
-WIPEOUT = ROOT / 'patches/WipEout_Omega_Collection.xml'
+WIPEOUT = ROOT / 'tests/data/legacy_patches/WipEout_Omega_Collection.xml'
 DIABLO_IDS = {'CUSA00243', 'CUSA00242'}
 SEGMENTS = [(0, 0x6000000)]
 
@@ -393,8 +393,10 @@ class HalfResolutionTests(unittest.TestCase):
     patched output, or a smaller output gets a larger buffer and overexposed lights (#390)."""
 
     def test_wipeout_profile_and_resolution_patches(self):
-        self.assertEqual(game_profile('CUSA07671')[1:3], (WIPEOUT, '01.00'))
-        self.assertEqual(game_profile('CUSA05670')[1], WIPEOUT)
+        self.assertIsNone(game_profile('CUSA07671'))
+        self.assertIsNone(game_profile('CUSA05670'))
+        self.assertIsNone(game_profile('CUSA00068'))
+        self.assertEqual(len(GAMES), 1)
         names = [m.get('Name') for m in ET.parse(WIPEOUT).getroot().iter('Metadata')]
         self.assertEqual(names, ['Resolution Patch - 2560x1080', 'Resolution Patch - 5120x2160',
                                  'Native 4K rendering (no checkerboard)'])

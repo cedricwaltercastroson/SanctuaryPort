@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <memory>
 #include <boost/container/small_vector.hpp>
 #include "sanctuary_toggles.h"
 #include "common/assert.h"
@@ -221,7 +222,7 @@ struct PageManager::Impl {
         release_pending();
     }
 
-    std::array<PageState, NUM_ADDRESS_PAGES> cached_pages{};
+    std::unique_ptr<PageState[]> cached_pages = std::make_unique<PageState[]>(NUM_ADDRESS_PAGES);
 #ifdef PTHREAD_ADAPTIVE_MUTEX_INITIALIZER_NP
     using LockType = Common::AdaptiveMutex;
 #else

@@ -20,10 +20,58 @@
  * also logs every socket call and the first 400 packets, to follow a join that fails. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#if defined(SANC_NATIVE_NET) && defined(_WIN32)
+#define SANC_NET_TLS __declspec(thread)
+#else
+#define SANC_NET_TLS __thread
+#endif
+#if defined(SANC_NATIVE_NET)
+#include "abi/native_module.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_net_##n
+void sanc_guest_net_netctl_state(void);
+void sanc_guest_net_netctl_info(void);
+void sanc_guest_net_netctl_result(void);
+void sanc_guest_net_netctl_nat(void);
+void sanc_guest_net_net_mac(void);
+void sanc_guest_net_net_errno_loc(void);
+void sanc_guest_net_net_socket(void);
+void sanc_guest_net_net_close(void);
+void sanc_guest_net_net_abort(void);
+void sanc_guest_net_net_bind(void);
+void sanc_guest_net_net_connect(void);
+void sanc_guest_net_net_listen(void);
+void sanc_guest_net_net_accept(void);
+void sanc_guest_net_net_send(void);
+void sanc_guest_net_net_sendto(void);
+void sanc_guest_net_net_recv(void);
+void sanc_guest_net_net_recvfrom(void);
+void sanc_guest_net_net_shutdown(void);
+void sanc_guest_net_net_getsockname(void);
+void sanc_guest_net_net_getpeername(void);
+void sanc_guest_net_net_setsockopt(void);
+void sanc_guest_net_net_getsockopt(void);
+void sanc_guest_net_net_epoll_create(void);
+void sanc_guest_net_net_epoll_destroy(void);
+void sanc_guest_net_net_epoll_control(void);
+void sanc_guest_net_net_epoll_wait(void);
+void sanc_guest_net_net_epoll_abort(void);
+#include "abi/net_host_names.h"
+#else
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(SANC_NATIVE_NET) && defined(_WIN32)
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include "abi/native_media_host.h"
+#else
 #include <pthread.h>
+#endif
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -35,7 +83,7 @@ typedef SOCKET HostSocket;
 #define host_close closesocket
 #define MSG_NOSIGNAL 0
 static int host_error(void) { return WSAGetLastError(); }
-static const char *host_error_text(int e) { static __thread char t[16]; snprintf(t,sizeof(t),"WSA %d",e); return t; }
+static const char *host_error_text(int e) { static SANC_NET_TLS char t[16]; snprintf(t,sizeof(t),"WSA %d",e); return t; }
 #else
 #include <errno.h>
 #include <fcntl.h>
@@ -67,7 +115,12 @@ static const char *host_error_text(int e) { return strerror(e); }
 #define NET_CTL_INVALID_ADDR ((int32_t)0x80412107)
 #define NET_CTL_NOT_CONNECTED ((int32_t)0x80412108)
 
-static __thread int32_t net_errno;
+#if defined(SANC_NATIVE_NET) && defined(_WIN32)
+typedef int SancNetSockLen;
+#else
+typedef socklen_t SancNetSockLen;
+#endif
+static SANC_NET_TLS int32_t net_errno;
 static int lan_enabled(void) {
     static int v=-1;
     if (v<0) { const char *e=getenv("SANCTUARY_LAN"); v=e && e[0]=='1'; if (v) puts("Net: LAN mode on (SANCTUARY_LAN=1)"); }
@@ -191,7 +244,7 @@ static struct in_addr routed_address(void) {
 #endif
     struct sockaddr_in to={0}; to.sin_family=AF_INET; to.sin_port=htons(9);
     inet_pton(AF_INET,"192.168.0.1",&to.sin_addr);
-    struct sockaddr_in local={0}; socklen_t n=sizeof(local);
+    struct sockaddr_in local={0}; SancNetSockLen n=sizeof(local);
     if (connect(s,(struct sockaddr *)&to,sizeof(to))<0 || getsockname(s,(struct sockaddr *)&local,&n)<0) local.sin_addr=none;
     host_close(s);
     return local.sin_addr;
@@ -236,12 +289,12 @@ static void lan_address_init(void) {
 static void lan_address(void) { pthread_once(&lan_once,lan_address_init); }
 
 /* ---- NetCtl: connected, IP obtained ---- */
-static ABI int32_t netctl_state(int32_t *state) {
+MOD_DEF int32_t netctl_state(int32_t *state) {
     if (!state) return NET_CTL_INVALID_ADDR;
     *state=3; /* IPOBTAINED */
     return 0;
 }
-static ABI int32_t netctl_info(int32_t code, void *info) {
+MOD_DEF int32_t netctl_info(int32_t code, void *info) {
     if (!info) return NET_CTL_INVALID_ADDR;
     lan_address();
     char *text=info; uint32_t *value=info;
@@ -260,14 +313,14 @@ static ABI int32_t netctl_info(int32_t code, void *info) {
     }
     return 0;
 }
-static ABI int32_t netctl_result(int32_t event, int32_t *error) { (void)event; if (error) *error=0; return 0; }
-static ABI int32_t netctl_nat(uint32_t *info) {
+MOD_DEF int32_t netctl_result(int32_t event, int32_t *error) { (void)event; if (error) *error=0; return 0; }
+MOD_DEF int32_t netctl_nat(uint32_t *info) {
     if (!info) return NET_CTL_INVALID_ADDR;
     lan_address();
     info[1]=1; info[2]=2; info[3]=lan_ip.s_addr; /* STUN ok, NAT type 2, mapped = LAN address */
     return 0;
 }
-static ABI int32_t net_mac(uint8_t *mac, int32_t flags) {
+MOD_DEF int32_t net_mac(uint8_t *mac, int32_t flags) {
     (void)flags;
     if (!mac) return NET_ERROR(G_EINVAL);
     lan_address();
@@ -276,8 +329,8 @@ static ABI int32_t net_mac(uint8_t *mac, int32_t flags) {
 }
 
 /* ---- Sockets ---- */
-static ABI int32_t *net_errno_loc(void) { return &net_errno; }
-static ABI int32_t net_socket(const char *name, int32_t family, int32_t type, int32_t protocol) {
+MOD_DEF int32_t *net_errno_loc(void) { return &net_errno; }
+MOD_DEF int32_t net_socket(const char *name, int32_t family, int32_t type, int32_t protocol) {
     lan_address();
     if (!name) name="";
     if (family!=2) { printf("Net: socket '%s' family %d refused\n",name,family); return fail_guest(G_EAFNOSUPPORT); }
@@ -311,11 +364,11 @@ static ABI int32_t net_socket(const char *name, int32_t family, int32_t type, in
     TRACE("Net: socket '%s' type %d proto %d -> %d\n",name,type,protocol,(int)s);
     return (int32_t)s;
 }
-static ABI int32_t net_close(int32_t s) {
+MOD_DEF int32_t net_close(int32_t s) {
     TRACE("Net: close %d\n",s);
     return host_close((HostSocket)s)<0 ? fail(host_error()) : 0;
 }
-static ABI int32_t net_abort(int32_t s, int32_t flags) {
+MOD_DEF int32_t net_abort(int32_t s, int32_t flags) {
     TRACE("Net: abort %d flags %d\n",s,flags);
 #ifdef _WIN32
     shutdown((HostSocket)s,SD_BOTH);
@@ -327,7 +380,7 @@ static ABI int32_t net_abort(int32_t s, int32_t flags) {
 /* Loopback test mode (SANCTUARY_LAN_IP=127.x.y.z): one machine, one address per instance. */
 static int loopback_mode(void) { lan_address(); return (ntohl(lan_ip.s_addr)>>24)==127; }
 static void bind_local(HostSocket s) {
-    struct sockaddr_in a; socklen_t n=sizeof(a);
+    struct sockaddr_in a; SancNetSockLen n=sizeof(a);
     if (getsockname(s,(struct sockaddr *)&a,&n)==0 && a.sin_port) return;
     memset(&a,0,sizeof(a)); a.sin_family=AF_INET; a.sin_addr=lan_ip;
     bind(s,(struct sockaddr *)&a,sizeof(a));
@@ -336,7 +389,7 @@ static int is_broadcast(const struct sockaddr_in *a) {
     uint32_t ip=a->sin_addr.s_addr;
     return ip==INADDR_BROADCAST || (lan_mask.s_addr && (ip|lan_mask.s_addr)==INADDR_BROADCAST);
 }
-static ABI int32_t net_bind(int32_t s, const void *addr, uint32_t size) {
+MOD_DEF int32_t net_bind(int32_t s, const void *addr, uint32_t size) {
     struct sockaddr_in a; char t[32];
     if (to_host_addr(addr,size,&a)<0) return fail_guest(G_EINVAL);
     if (a.sin_addr.s_addr==INADDR_ANY && loopback_mode()) a.sin_addr=lan_ip;
@@ -346,7 +399,7 @@ static ABI int32_t net_bind(int32_t s, const void *addr, uint32_t size) {
     else TRACE("Net: bind %d %s -> ok\n",s,addr_text(&a,t,sizeof(t)));
     return r<0 ? fail(e) : 0;
 }
-static ABI int32_t net_connect(int32_t s, const void *addr, uint32_t size) {
+MOD_DEF int32_t net_connect(int32_t s, const void *addr, uint32_t size) {
     struct sockaddr_in a; char t[32];
     if (to_host_addr(addr,size,&a)<0) return fail_guest(G_EINVAL);
     lan_address();
@@ -365,12 +418,12 @@ static ABI int32_t net_connect(int32_t s, const void *addr, uint32_t size) {
     }
     return 0;
 }
-static ABI int32_t net_listen(int32_t s, int32_t backlog) {
+MOD_DEF int32_t net_listen(int32_t s, int32_t backlog) {
     TRACE("Net: listen %d\n",s);
     return listen((HostSocket)s,backlog)<0 ? fail(host_error()) : 0;
 }
-static ABI int32_t net_accept(int32_t s, void *addr, uint32_t *size) {
-    struct sockaddr_in a; socklen_t n=sizeof(a); char t[32];
+MOD_DEF int32_t net_accept(int32_t s, void *addr, uint32_t *size) {
+    struct sockaddr_in a; SancNetSockLen n=sizeof(a); char t[32];
 #ifdef _WIN32
     HostSocket fd=accept((HostSocket)s,(struct sockaddr *)&a,&n);
     if (fd==INVALID_SOCKET) return fail(host_error());
@@ -421,8 +474,14 @@ static void dontwait_end(HostSocket s, int toggled) {
 #endif
 }
 static unsigned traffic_log;
-static int log_traffic(void) { return net_trace() && __atomic_add_fetch(&traffic_log,1,__ATOMIC_RELAXED)<=400; }
-static ABI int64_t net_send(int32_t s, const void *data, uint64_t size, int32_t flags) {
+static int log_traffic(void) {
+#if defined(SANC_NATIVE_NET) && defined(_WIN32)
+    return net_trace() && InterlockedIncrement((volatile LONG *)&traffic_log)<=400;
+#else
+    return net_trace() && __atomic_add_fetch(&traffic_log,1,__ATOMIC_RELAXED)<=400;
+#endif
+}
+MOD_DEF int64_t net_send(int32_t s, const void *data, uint64_t size, int32_t flags) {
     int toggled=dontwait_begin((HostSocket)s,flags);
     int64_t r=send((HostSocket)s,data,(int)size,host_flags(flags));
     int e=r<0 ? host_error() : 0;
@@ -430,7 +489,7 @@ static ABI int64_t net_send(int32_t s, const void *data, uint64_t size, int32_t 
     if (log_traffic()) printf("Net: send %d %llu bytes -> %lld\n",s,(unsigned long long)size,(long long)r);
     return r<0 ? fail(e) : r;
 }
-static ABI int64_t net_sendto(int32_t s, const void *data, uint64_t size, int32_t flags, const void *addr, uint32_t addr_size) {
+MOD_DEF int64_t net_sendto(int32_t s, const void *data, uint64_t size, int32_t flags, const void *addr, uint32_t addr_size) {
     if (!addr) return net_send(s,data,size,flags);
     struct sockaddr_in a; char t[32];
     if (to_host_addr(addr,addr_size,&a)<0) return fail_guest(G_EINVAL);
@@ -456,7 +515,7 @@ static ABI int64_t net_sendto(int32_t s, const void *data, uint64_t size, int32_
     if (log_traffic()) printf("Net: sendto %d %s %llu bytes -> %lld%s%s\n",s,addr_text(&a,t,sizeof(t)),(unsigned long long)size,(long long)r,r<0 ? " " : "",r<0 ? host_error_text(e) : "");
     return r<0 ? fail(e) : r;
 }
-static ABI int64_t net_recv(int32_t s, void *data, uint64_t size, int32_t flags) {
+MOD_DEF int64_t net_recv(int32_t s, void *data, uint64_t size, int32_t flags) {
     int toggled=dontwait_begin((HostSocket)s,flags);
     int64_t r=recv((HostSocket)s,data,(int)size,host_flags(flags));
     int e=r<0 ? host_error() : 0;
@@ -465,8 +524,8 @@ static ABI int64_t net_recv(int32_t s, void *data, uint64_t size, int32_t flags)
     if (log_traffic()) printf("Net: recv %d %lld bytes\n",s,(long long)r);
     return r;
 }
-static ABI int64_t net_recvfrom(int32_t s, void *data, uint64_t size, int32_t flags, void *addr, uint32_t *addr_size) {
-    struct sockaddr_in a; socklen_t n=sizeof(a); char t[32];
+MOD_DEF int64_t net_recvfrom(int32_t s, void *data, uint64_t size, int32_t flags, void *addr, uint32_t *addr_size) {
+    struct sockaddr_in a; SancNetSockLen n=sizeof(a); char t[32];
     memset(&a,0,sizeof(a));
     int toggled=dontwait_begin((HostSocket)s,flags);
     int64_t r=recvfrom((HostSocket)s,data,(int)size,host_flags(flags),(struct sockaddr *)&a,&n);
@@ -480,19 +539,19 @@ static ABI int64_t net_recvfrom(int32_t s, void *data, uint64_t size, int32_t fl
     if (log_traffic()) printf("Net: recvfrom %d %s %lld bytes\n",s,addr_text(&a,t,sizeof(t)),(long long)r);
     return r;
 }
-static ABI int32_t net_shutdown(int32_t s, int32_t how) {
+MOD_DEF int32_t net_shutdown(int32_t s, int32_t how) {
     TRACE("Net: shutdown %d %d\n",s,how);
     return shutdown((HostSocket)s,how)<0 ? fail(host_error()) : 0; /* 0/1/2 on both */
 }
-static ABI int32_t net_getsockname(int32_t s, void *addr, uint32_t *size) {
-    struct sockaddr_in a; socklen_t n=sizeof(a);
+MOD_DEF int32_t net_getsockname(int32_t s, void *addr, uint32_t *size) {
+    struct sockaddr_in a; SancNetSockLen n=sizeof(a);
     if (getsockname((HostSocket)s,(struct sockaddr *)&a,&n)<0) return fail(host_error());
     if (a.sin_addr.s_addr==INADDR_ANY) { lan_address(); a.sin_addr=lan_ip; }
     to_guest_addr(&a,addr,size);
     return 0;
 }
-static ABI int32_t net_getpeername(int32_t s, void *addr, uint32_t *size) {
-    struct sockaddr_in a; socklen_t n=sizeof(a);
+MOD_DEF int32_t net_getpeername(int32_t s, void *addr, uint32_t *size) {
+    struct sockaddr_in a; SancNetSockLen n=sizeof(a);
     if (getpeername((HostSocket)s,(struct sockaddr *)&a,&n)<0) return fail(host_error());
     to_guest_addr(&a,addr,size);
     return 0;
@@ -537,7 +596,7 @@ static int map_option(int32_t level, int32_t name, int *host_level, int *host_na
     }
     return -1;
 }
-static ABI int32_t net_setsockopt(int32_t s, int32_t level, int32_t name, const void *value, uint32_t size) {
+MOD_DEF int32_t net_setsockopt(int32_t s, int32_t level, int32_t name, const void *value, uint32_t size) {
     if (level==0xffff && name==0x1200) { /* SO_NBIO */
         int on=value && size>=4 && *(const int32_t *)value;
         set_nonblocking((HostSocket)s,on);
@@ -564,13 +623,13 @@ static ABI int32_t net_setsockopt(int32_t s, int32_t level, int32_t name, const 
         if (value && size>=8) { l.l_onoff=((const int32_t *)value)[0]; l.l_linger=((const int32_t *)value)[1]; }
         r=setsockopt((HostSocket)s,hl,hn,(const void *)&l,sizeof(l));
     } else {
-        r=setsockopt((HostSocket)s,hl,hn,value,(socklen_t)size);
+        r=setsockopt((HostSocket)s,hl,hn,value,(SancNetSockLen)size);
     }
     int e=r<0 ? host_error() : 0;
     TRACE("Net: setsockopt %d level 0x%x name 0x%x -> %s\n",s,level,name,r<0 ? host_error_text(e) : "ok");
     return r<0 ? fail(e) : 0;
 }
-static ABI int32_t net_getsockopt(int32_t s, int32_t level, int32_t name, void *value, uint32_t *size) {
+MOD_DEF int32_t net_getsockopt(int32_t s, int32_t level, int32_t name, void *value, uint32_t *size) {
     if (!value || !size) return fail_guest(G_EINVAL);
     if (level==0xffff && name==0x1200) {
         *(int32_t *)value=is_nonblocking((HostSocket)s); *size=4; return 0;
@@ -579,27 +638,27 @@ static ABI int32_t net_getsockopt(int32_t s, int32_t level, int32_t name, void *
     if (map_option(level,name,&hl,&hn)<0) { printf("Net: getsockopt %d level 0x%x name 0x%x refused\n",s,level,name); return fail_guest(G_ENOPROTOOPT); }
     if (hl==SOL_SOCKET && (hn==SO_SNDTIMEO || hn==SO_RCVTIMEO)) {
 #ifdef _WIN32
-        DWORD ms=0; socklen_t n=sizeof(ms);
+        DWORD ms=0; SancNetSockLen n=sizeof(ms);
         if (getsockopt((HostSocket)s,hl,hn,(char *)&ms,&n)<0) return fail(host_error());
         *(int32_t *)value=(int32_t)(ms*1000);
 #else
-        struct timeval tv; socklen_t n=sizeof(tv);
+        struct timeval tv; SancNetSockLen n=sizeof(tv);
         if (getsockopt(s,hl,hn,&tv,&n)<0) return fail(host_error());
         *(int32_t *)value=(int32_t)(tv.tv_sec*1000000+tv.tv_usec);
 #endif
         *size=4; return 0;
     }
     if (hl==SOL_SOCKET && hn==SO_ERROR) {
-        int e=0; socklen_t n=sizeof(e);
+        int e=0; SancNetSockLen n=sizeof(e);
         if (getsockopt((HostSocket)s,hl,hn,(void *)&e,&n)<0) return fail(host_error());
         *(int32_t *)value=e ? guest_net_errno(e) : 0; *size=4; return 0;
     }
     if (hl==SOL_SOCKET && hn==SO_TYPE) {
-        int t=0; socklen_t n=sizeof(t);
+        int t=0; SancNetSockLen n=sizeof(t);
         if (getsockopt((HostSocket)s,hl,hn,(void *)&t,&n)<0) return fail(host_error());
         *(int32_t *)value=t==SOCK_STREAM ? 1 : t==SOCK_DGRAM ? 2 : 3; *size=4; return 0;
     }
-    socklen_t n=(socklen_t)*size;
+    SancNetSockLen n=(SancNetSockLen)*size;
     if (getsockopt((HostSocket)s,hl,hn,value,&n)<0) return fail(host_error());
     *size=(uint32_t)n;
     return 0;
@@ -619,7 +678,7 @@ static Epoll *epoll_get(int32_t eid) {
     int i=eid-EPOLL_BASE;
     return i>=0 && i<MAX_EPOLL && epolls[i].used ? &epolls[i] : NULL;
 }
-static ABI int32_t net_epoll_create(const char *name, int32_t flags) {
+MOD_DEF int32_t net_epoll_create(const char *name, int32_t flags) {
     (void)flags;
     pthread_mutex_lock(&epoll_lock);
     int i=0;
@@ -630,7 +689,7 @@ static ABI int32_t net_epoll_create(const char *name, int32_t flags) {
     TRACE("Net: epoll '%s' -> %d\n",name ? name : "",EPOLL_BASE+i);
     return EPOLL_BASE+i;
 }
-static ABI int32_t net_epoll_destroy(int32_t eid) {
+MOD_DEF int32_t net_epoll_destroy(int32_t eid) {
     TRACE("Net: epoll destroy %d\n",eid);
     pthread_mutex_lock(&epoll_lock);
     Epoll *e=epoll_get(eid);
@@ -638,7 +697,7 @@ static ABI int32_t net_epoll_destroy(int32_t eid) {
     pthread_mutex_unlock(&epoll_lock);
     return e ? 0 : fail_guest(G_EBADF);
 }
-static ABI int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const GuestEpollEvent *event) {
+MOD_DEF int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const GuestEpollEvent *event) {
     pthread_mutex_lock(&epoll_lock);
     Epoll *e=epoll_get(eid);
     int32_t r=0;
@@ -659,7 +718,7 @@ static ABI int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const 
     TRACE("Net: epoll %d op %d socket %d events 0x%x -> %s\n",eid,op,id,event ? event->events : 0,r ? "error" : "ok");
     return r;
 }
-static ABI int32_t net_epoll_wait(int32_t eid, GuestEpollEvent *events, int32_t max, int32_t timeout_us) {
+MOD_DEF int32_t net_epoll_wait(int32_t eid, GuestEpollEvent *events, int32_t max, int32_t timeout_us) {
     if (!events || max<1) return fail_guest(G_EINVAL);
     WSAPOLLFD fds[EPOLL_SOCKETS]; uint64_t ident[EPOLL_SOCKETS], data[EPOLL_SOCKETS];
     pthread_mutex_lock(&epoll_lock);
@@ -697,7 +756,7 @@ static uint32_t to_host_events(uint32_t g) {
 static uint32_t to_guest_events(uint32_t h) {
     return (h&EPOLLIN ? 1u : 0)|(h&EPOLLOUT ? 2u : 0)|(h&EPOLLERR ? 8u : 0)|(h&(EPOLLHUP|EPOLLRDHUP) ? 0x10u : 0);
 }
-static ABI int32_t net_epoll_create(const char *name, int32_t flags) {
+MOD_DEF int32_t net_epoll_create(const char *name, int32_t flags) {
     (void)flags;
     int fd=epoll_create1(EPOLL_CLOEXEC);
     if (fd<0) return fail(errno);
@@ -708,11 +767,11 @@ static ABI int32_t net_epoll_create(const char *name, int32_t flags) {
     TRACE("Net: epoll '%s' -> %d\n",name ? name : "",fd);
     return fd;
 }
-static ABI int32_t net_epoll_destroy(int32_t eid) {
+MOD_DEF int32_t net_epoll_destroy(int32_t eid) {
     TRACE("Net: epoll destroy %d\n",eid);
     return close(eid)<0 ? fail(errno) : 0;
 }
-static ABI int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const GuestEpollEvent *event) {
+MOD_DEF int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const GuestEpollEvent *event) {
     if (eid<0 || eid>=MAX_FD || id<0 || id>=MAX_FD || !epoll_data[eid]) return fail_guest(G_EBADF);
     struct epoll_event e={0};
     e.data.fd=id;
@@ -723,7 +782,7 @@ static ABI int32_t net_epoll_control(int32_t eid, int32_t op, int32_t id, const 
     TRACE("Net: epoll %d op %d socket %d events 0x%x -> %s\n",eid,op,id,event ? event->events : 0,r<0 ? strerror(errno) : "ok");
     return r<0 ? fail(errno) : 0;
 }
-static ABI int32_t net_epoll_wait(int32_t eid, GuestEpollEvent *events, int32_t max, int32_t timeout_us) {
+MOD_DEF int32_t net_epoll_wait(int32_t eid, GuestEpollEvent *events, int32_t max, int32_t timeout_us) {
     if (eid<0 || eid>=MAX_FD || !epoll_data[eid] || !events || max<1) return fail_guest(G_EINVAL);
     struct epoll_event host[64];
     if (max>64) max=64;
@@ -740,21 +799,21 @@ static ABI int32_t net_epoll_wait(int32_t eid, GuestEpollEvent *events, int32_t 
 #endif
 /* Diablo III never aborts a wait (no call in any LAN session), and a wait still ends at its own
  * timeout; the call is logged so a game that relies on it shows up. */
-static ABI int32_t net_epoll_abort(int32_t eid, int32_t flags) { printf("Net: epoll abort %d flags %d (ignored)\n",eid,flags); return 0; }
+MOD_DEF int32_t net_epoll_abort(int32_t eid, int32_t flags) { printf("Net: epoll abort %d flags %d (ignored)\n",eid,flags); return 0; }
 
 static const RuntimeExport exports[]={
-    {"sceNetCtlGetState",netctl_state}, {"sceNetCtlGetInfo",netctl_info},
-    {"sceNetCtlGetResult",netctl_result}, {"sceNetCtlGetNatInfo",netctl_nat},
-    {"sceNetGetMacAddress",net_mac}, {"sceNetErrnoLoc",net_errno_loc},
-    {"sceNetSocket",net_socket}, {"sceNetSocketClose",net_close}, {"sceNetSocketAbort",net_abort},
-    {"sceNetBind",net_bind}, {"sceNetConnect",net_connect}, {"sceNetListen",net_listen},
-    {"sceNetAccept",net_accept}, {"sceNetSend",net_send}, {"sceNetSendto",net_sendto},
-    {"sceNetRecv",net_recv}, {"sceNetRecvfrom",net_recvfrom}, {"sceNetShutdown",net_shutdown},
-    {"sceNetGetsockname",net_getsockname}, {"sceNetGetpeername",net_getpeername},
-    {"sceNetSetsockopt",net_setsockopt}, {"sceNetGetsockopt",net_getsockopt},
-    {"sceNetEpollCreate",net_epoll_create}, {"sceNetEpollDestroy",net_epoll_destroy},
-    {"sceNetEpollControl",net_epoll_control}, {"sceNetEpollWait",net_epoll_wait},
-    {"sceNetEpollAbort",net_epoll_abort},
+    {"sceNetCtlGetState",MOD_ENTRY(netctl_state)}, {"sceNetCtlGetInfo",MOD_ENTRY(netctl_info)},
+    {"sceNetCtlGetResult",MOD_ENTRY(netctl_result)}, {"sceNetCtlGetNatInfo",MOD_ENTRY(netctl_nat)},
+    {"sceNetGetMacAddress",MOD_ENTRY(net_mac)}, {"sceNetErrnoLoc",MOD_ENTRY(net_errno_loc)},
+    {"sceNetSocket",MOD_ENTRY(net_socket)}, {"sceNetSocketClose",MOD_ENTRY(net_close)}, {"sceNetSocketAbort",MOD_ENTRY(net_abort)},
+    {"sceNetBind",MOD_ENTRY(net_bind)}, {"sceNetConnect",MOD_ENTRY(net_connect)}, {"sceNetListen",MOD_ENTRY(net_listen)},
+    {"sceNetAccept",MOD_ENTRY(net_accept)}, {"sceNetSend",MOD_ENTRY(net_send)}, {"sceNetSendto",MOD_ENTRY(net_sendto)},
+    {"sceNetRecv",MOD_ENTRY(net_recv)}, {"sceNetRecvfrom",MOD_ENTRY(net_recvfrom)}, {"sceNetShutdown",MOD_ENTRY(net_shutdown)},
+    {"sceNetGetsockname",MOD_ENTRY(net_getsockname)}, {"sceNetGetpeername",MOD_ENTRY(net_getpeername)},
+    {"sceNetSetsockopt",MOD_ENTRY(net_setsockopt)}, {"sceNetGetsockopt",MOD_ENTRY(net_getsockopt)},
+    {"sceNetEpollCreate",MOD_ENTRY(net_epoll_create)}, {"sceNetEpollDestroy",MOD_ENTRY(net_epoll_destroy)},
+    {"sceNetEpollControl",MOD_ENTRY(net_epoll_control)}, {"sceNetEpollWait",MOD_ENTRY(net_epoll_wait)},
+    {"sceNetEpollAbort",MOD_ENTRY(net_epoll_abort)},
 };
 uintptr_t runtime_net_resolve(const char *name) {
     if (!lan_enabled()) return 0;

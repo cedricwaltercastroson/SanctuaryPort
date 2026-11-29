@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
@@ -11,7 +12,24 @@
 
 #include "libatrac9.h"
 
+#ifdef SANC_NATIVE_NGS2
+#include "../abi/native_guest_call.h"
+#include <type_traits>
+#define APS5_VABI SANC_MODULE_DEF
+// These pointers originate in PS4 structures. Never call them directly with
+// Microsoft's calling convention. The guest ABI does not preserve XMM6-15.
+// The shared MASM reverse bridge preserves those registers for the host.
+template<class Result, class Arg, class Actual>
+static inline Result Ngs2GuestCallback(Result (APS5_VABI *fn)(Arg*), Actual* arg) {
+    const auto result=sanc_guest_call3(reinterpret_cast<std::uintptr_t>(fn),
+        reinterpret_cast<std::uintptr_t>(static_cast<Arg*>(arg)),0,0);
+    if constexpr (!std::is_void_v<Result>) return static_cast<Result>(result);
+}
+#else
 #define APS5_VABI __attribute__((sysv_abi))
+template<class Result, class Arg, class Actual>
+static inline Result Ngs2GuestCallback(Result (APS5_VABI *fn)(Arg*), Actual* arg) { return fn(arg); }
+#endif
 // AnyPS5 throws on invalid or unimplemented input; an exception cannot unwind through the game's
 // frames here, so the message is printed and the process stops, as the runtime's STOP contracts do.
 [[noreturn]] static inline void ngs2_stop(const std::string& message) {

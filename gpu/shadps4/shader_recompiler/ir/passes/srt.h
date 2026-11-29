@@ -6,6 +6,9 @@
 #include <boost/container/set.hpp>
 #include <boost/container/small_vector.hpp>
 #include "common/types.h"
+#if defined(SANC_NATIVE_GPU_ABI)
+#include "../../../../../src/abi/native_guest_call.h"
+#endif
 
 namespace Serialization {
 struct Archive;
@@ -14,6 +17,14 @@ struct Archive;
 namespace Shader {
 
 using PFN_SrtWalker = void PS4_SYSV_ABI (*)(const u32* /*user_data*/, u32* /*flat_dst*/);
+inline void InvokeSrtWalker(PFN_SrtWalker walker, const u32* source, u32* destination) {
+#if defined(SANC_NATIVE_GPU_ABI)
+    sanc_guest_call3(reinterpret_cast<uintptr_t>(walker), reinterpret_cast<uintptr_t>(source),
+                     reinterpret_cast<uintptr_t>(destination), 0);
+#else
+    walker(source, destination);
+#endif
+}
 PFN_SrtWalker RegisterWalkerCode(const u8* ptr, size_t size);
 
 struct PersistentSrtInfo {

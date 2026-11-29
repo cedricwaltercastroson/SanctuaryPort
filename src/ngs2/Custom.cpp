@@ -65,7 +65,7 @@ void Ngs2SetupUserFx(Ngs2Rack& rack, const Ngs2CustomRackOption& option) {
                 fx.flags = USER_FX2_FLAG_FIRST_PROCESS;
                 if (module.setup_handler == nullptr) continue;
                 auto context = UserFxContext(rack, m, i);
-                const int result = module.setup_handler(&context);
+                const int result = Ngs2GuestCallback(module.setup_handler, &context);
                 if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the UserFx2 setup handler failed with " + std::to_string(result));
             }
         } else if (option.module[m].module_id == SCE_NGS2_CUSTOM_MODULE_ID_USER_FX) {
@@ -82,7 +82,7 @@ void Ngs2CleanupUserFx(Ngs2Rack& rack) {
             if (rack.customModuleIds[m] != SCE_NGS2_CUSTOM_MODULE_ID_USER_FX2) continue;
             if (rack.userFx[m].cleanup_handler == nullptr) continue;
             auto context = UserFxContext(rack, m, i);
-            const int result = rack.userFx[m].cleanup_handler(&context);
+            const int result = Ngs2GuestCallback(rack.userFx[m].cleanup_handler, &context);
             if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the UserFx2 cleanup handler failed with " + std::to_string(result));
         }
     }
@@ -176,7 +176,7 @@ void Ngs2ProcessUserFx(Ngs2Voice& voice, std::uint32_t grain, std::uint32_t samp
             if (module.process_handler == nullptr) continue;
             Ngs2UserFx2ProcessContext context{channels.data(), voice.rack->userFxCommon[m].data(), fx.param.data(), fx.work.data(), fx.state.data(),
                                               module.user_data, fx.flags, voice.channels, voice.channels, grain, sampleRate, 0, {}};
-            const int result = module.process_handler(&context);
+            const int result = Ngs2GuestCallback(module.process_handler, &context);
             if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the UserFx2 process handler failed with " + std::to_string(result));
             fx.flags = 0;
         } else if (voice.rack->customModuleIds[m] == SCE_NGS2_CUSTOM_MODULE_ID_USER_FX) {
@@ -184,7 +184,7 @@ void Ngs2ProcessUserFx(Ngs2Voice& voice, std::uint32_t grain, std::uint32_t samp
                 auto& fx = voice.customUserFx[m];
                 Ngs2UserFxProcessContext context{channels.data(), fx.data[0], fx.data[1], fx.data[2],
                                                  fx.flags, voice.channels, grain, sampleRate};
-                const int result = fx.handler(&context);
+                const int result = Ngs2GuestCallback(fx.handler, &context);
                 if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the UserFx process handler failed with " + std::to_string(result));
                 fx.flags = 0;
                 voice.hasSamples = std::any_of(voice.samples.begin(), voice.samples.end(), [](float sample) { return sample != 0.0f; });
@@ -199,7 +199,7 @@ void Ngs2ProcessLegacyUserFx(Ngs2Voice& voice, std::uint32_t grain, std::uint32_
     for (std::uint32_t c = 0; c < voice.channels; ++c) channels[c] = voice.samples.data() + static_cast<std::size_t>(c) * grain;
     Ngs2UserFxProcessContext context{channels.data(), voice.userFxData[0], voice.userFxData[1], voice.userFxData[2],
                                     voice.userFxFlags, voice.channels, grain, sampleRate};
-    const int result = voice.userFxHandler(&context);
+    const int result = Ngs2GuestCallback(voice.userFxHandler, &context);
     if (result != SCE_NGS2_OK) ngs2_stop("NGS2: the UserFx process handler failed with " + std::to_string(result));
     voice.userFxFlags = 0;
     voice.hasSamples = std::any_of(voice.samples.begin(), voice.samples.end(), [](float sample) { return sample != 0.0f; });

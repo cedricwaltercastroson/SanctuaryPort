@@ -1,0 +1,2 @@
+#pragma once
+#define NEPHALEM_BUILD_PYTHON LR"NEP(@Python3_EXECUTABLE@)NEP"

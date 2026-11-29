@@ -1,3 +1,4 @@
+/CUSA00242/
 out/
 __pycache__/
 user/
@@ -23,7 +24,26 @@ perf.data
 mods.json
 patches.json
 !launcher/sanctuary.png
+!docs/branding/nephalem-banner.png
+!docs/branding/nephalem-icon.png
+# Local game packages, credentials, settings and build diagnostics
+*.pkg
+*.prx
+*.sprx
+*.self
+/eboot.bin
+/Config/
+/gow3.ini
+/BuildErrors.log
 launcher-rust/target/
 /settings.json
 # Launcher UI test references: made on the Windows VM, kept on disk only (not published).
 launcher-rust/snapshots/
+
+# NEPHALEM generated Windows build output
+/.vs/
+/Nephalem.sln
+/x64/
+/CMakeUserPresets.json
+
+/BuildErrors.log

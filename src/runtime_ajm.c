@@ -6,10 +6,41 @@
  * stop explicitly. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#if defined(SANC_NATIVE_AJM)
+#include "abi/native_module.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_ajm_##n
+void sanc_guest_ajm_job_control(void);
+void sanc_guest_ajm_job_run(void);
+void sanc_guest_ajm_job_run_split(void);
+void sanc_guest_ajm_job_inline(void);
+void sanc_guest_ajm_ajm_mp3_parse_frame(void);
+void sanc_guest_ajm_ajm_initialize(void);
+void sanc_guest_ajm_ajm_finalize(void);
+void sanc_guest_ajm_ajm_module_register(void);
+void sanc_guest_ajm_ajm_module_unregister(void);
+void sanc_guest_ajm_ajm_instance_create(void);
+void sanc_guest_ajm_ajm_instance_destroy(void);
+void sanc_guest_ajm_ajm_instance_codec(void);
+void sanc_guest_ajm_ajm_batch_start(void);
+void sanc_guest_ajm_ajm_batch_wait(void);
+void sanc_guest_ajm_ajm_batch_cancel(void);
+void sanc_guest_ajm_ajm_error_dump(void);
+void sanc_guest_ajm_ajm_memory_register(void);
+#include "abi/ajm_host_names.h"
+#else
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(SANC_NATIVE_AJM) && defined(_WIN32)
+#include "abi/native_media_host.h"
+#else
 #include <pthread.h>
+#endif
 #include "third_party/LibAtrac9/C/src/libatrac9.h"
 
 #define ERR_INVALID_CONTEXT ((int32_t)0x80930002)
@@ -72,7 +103,18 @@ typedef struct {
 typedef struct { int used, registered[24]; Instance instances[MAX_INSTANCES+1]; } Context;
 typedef struct { int used, context, canceled; } Batch;
 
+#if defined(SANC_NATIVE_AJM) && defined(_WIN32)
+static SancMediaRecursiveLock lock=SANC_MEDIA_RECURSIVE_INIT;
+#else
 static pthread_mutex_t lock=PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+#endif
+#if defined(SANC_NATIVE_AJM) && defined(_WIN32)
+#define AJM_LOCK sanc_media_recursive_lock
+#define AJM_UNLOCK sanc_media_recursive_unlock
+#else
+#define AJM_LOCK pthread_mutex_lock
+#define AJM_UNLOCK pthread_mutex_unlock
+#endif
 static Context *contexts[MAX_CONTEXTS+1];
 static Batch batches[MAX_BATCHES];
 static size_t jobs_run, frames_decoded, batches_run;
@@ -103,7 +145,7 @@ static void *finish_job(unsigned char *start, unsigned char *end, uint32_t insta
     memcpy(start,&job,sizeof(job));
     return end;
 }
-static ABI void *job_control(void *buffer, uint32_t instance, uint64_t flags, void *in, uint64_t in_size,
+MOD_DEF void *job_control(void *buffer, uint32_t instance, uint64_t flags, void *in, uint64_t in_size,
                              void *out, uint64_t out_size, void *return_address) {
     unsigned char *p=(unsigned char *)buffer+sizeof(Chunk);
     if (return_address) p=put_buffer(p,IDENT_RETURN_ADDRESS,return_address,0);
@@ -113,7 +155,7 @@ static ABI void *job_control(void *buffer, uint32_t instance, uint64_t flags, vo
     p=put_buffer(p,IDENT_OUTPUT_CONTROL,out,out_size);
     return finish_job(buffer,p,instance);
 }
-static ABI void *job_run(void *buffer, uint32_t instance, uint64_t flags, void *in, uint64_t in_size,
+MOD_DEF void *job_run(void *buffer, uint32_t instance, uint64_t flags, void *in, uint64_t in_size,
                          void *out, uint64_t out_size, void *sideband, uint64_t sideband_size, void *return_address) {
     unsigned char *p=(unsigned char *)buffer+sizeof(Chunk);
     if (return_address) p=put_buffer(p,IDENT_RETURN_ADDRESS,return_address,0);
@@ -124,7 +166,7 @@ static ABI void *job_run(void *buffer, uint32_t instance, uint64_t flags, void *
     return finish_job(buffer,p,instance);
 }
 typedef struct { void *address; uint64_t size; } AjmBuffer;
-static ABI void *job_run_split(void *buffer, uint32_t instance, uint64_t flags, const AjmBuffer *in, uint64_t in_count,
+MOD_DEF void *job_run_split(void *buffer, uint32_t instance, uint64_t flags, const AjmBuffer *in, uint64_t in_count,
                                const AjmBuffer *out, uint64_t out_count, void *sideband, uint64_t sideband_size,
                                void *return_address) {
     unsigned char *p=(unsigned char *)buffer+sizeof(Chunk);
@@ -135,7 +177,7 @@ static ABI void *job_run_split(void *buffer, uint32_t instance, uint64_t flags, 
     p=put_buffer(p,IDENT_OUTPUT_CONTROL,sideband,sideband_size);
     return finish_job(buffer,p,instance);
 }
-static ABI void *job_inline(void *buffer, const void *data, uint64_t size, const void **address) {
+MOD_DEF void *job_inline(void *buffer, const void *data, uint64_t size, const void **address) {
     Chunk c={header(IDENT_INLINE,0),(uint32_t)((size+7)&~UINT64_C(7))};
     memcpy(buffer,&c,sizeof(c));
     unsigned char *p=(unsigned char *)buffer+sizeof(c);
@@ -305,7 +347,7 @@ static uint32_t mp3_frame(Instance *in, const unsigned char **input, uint64_t *i
     if (in->gapless_init.total_samples) in->gapless.total_samples-=samples;
     return 0;
 }
-static ABI int32_t ajm_mp3_parse_frame(const unsigned char *data, uint32_t size, int parse_ofl, Mp3Frame *frame) {
+MOD_DEF int32_t ajm_mp3_parse_frame(const unsigned char *data, uint32_t size, int parse_ofl, Mp3Frame *frame) {
     return runtime_mp3_parse(data,size,parse_ofl,1,frame) ? ERR_INVALID_PARAMETER : 0;
 }
 
@@ -440,51 +482,51 @@ static void run_job(Context *ctx, uint32_t id, Job *job) {
 
 /* ---- API ---- */
 static Context *context(uint32_t id) { return id && id<=MAX_CONTEXTS ? contexts[id] : NULL; }
-static ABI int32_t ajm_initialize(int64_t reserved, uint32_t *out) {
+MOD_DEF int32_t ajm_initialize(int64_t reserved, uint32_t *out) {
     if (!out || reserved) return ERR_INVALID_PARAMETER;
-    pthread_mutex_lock(&lock);
+    AJM_LOCK(&lock);
     for (uint32_t i=1;i<=MAX_CONTEXTS;++i) if (!contexts[i]) {
         contexts[i]=calloc(1,sizeof(Context));
-        pthread_mutex_unlock(&lock);
+        AJM_UNLOCK(&lock);
         if (!contexts[i]) return ERR_OUT_OF_RESOURCES;
         *out=i; puts("Runtime: Ajm context initialized (ATRAC9 via LibAtrac9, MP3 via FFmpeg)");
         return 0;
     }
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return ERR_OUT_OF_RESOURCES;
 }
-static ABI int32_t ajm_finalize(uint32_t id) {
-    pthread_mutex_lock(&lock);
+MOD_DEF int32_t ajm_finalize(uint32_t id) {
+    AJM_LOCK(&lock);
     Context *c=context(id);
-    if (!c) { pthread_mutex_unlock(&lock); return ERR_INVALID_CONTEXT; }
+    if (!c) { AJM_UNLOCK(&lock); return ERR_INVALID_CONTEXT; }
     for (int i=0;i<=MAX_INSTANCES;++i) instance_release(&c->instances[i]);
     free(c); contexts[id]=NULL;
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return 0;
 }
-static ABI int32_t ajm_module_register(uint32_t id, uint32_t codec, int64_t reserved) {
+MOD_DEF int32_t ajm_module_register(uint32_t id, uint32_t codec, int64_t reserved) {
     if (reserved || codec>=24) return ERR_INVALID_PARAMETER;
-    pthread_mutex_lock(&lock);
+    AJM_LOCK(&lock);
     Context *c=context(id);
     int32_t r=!c ? ERR_INVALID_CONTEXT : c->registered[codec] ? ERR_ALREADY_REGISTERED : 0;
     if (!r) c->registered[codec]=1;
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r;
 }
-static ABI int32_t ajm_module_unregister(uint32_t id, uint32_t codec) {
-    pthread_mutex_lock(&lock);
+MOD_DEF int32_t ajm_module_unregister(uint32_t id, uint32_t codec) {
+    AJM_LOCK(&lock);
     Context *c=context(id);
     int32_t r=!c ? ERR_INVALID_CONTEXT : codec>=24 ? ERR_INVALID_PARAMETER : !c->registered[codec] ? ERR_NOT_REGISTERED : 0;
     if (!r) c->registered[codec]=0;
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r;
 }
-static ABI int32_t ajm_instance_create(uint32_t id, uint32_t codec, uint64_t flags, uint32_t *out) {
+MOD_DEF int32_t ajm_instance_create(uint32_t id, uint32_t codec, uint64_t flags, uint32_t *out) {
     if (!out || codec>=24) return ERR_INVALID_PARAMETER;
     if (!(flags & 7)) return ERR_WRONG_REVISION;
     if (codec!=CODEC_MP3 && codec!=CODEC_AT9) { fprintf(stderr,"STOP: Ajm codec %u (2=AAC) is not implemented\n",codec); exit(21); }
     if (ajm_trace()) printf("Audio trace: Ajm instance create codec %u flags %#llx\n",codec,(unsigned long long)flags);
-    pthread_mutex_lock(&lock);
+    AJM_LOCK(&lock);
     Context *c=context(id);
     int32_t r=!c ? ERR_INVALID_CONTEXT : !c->registered[codec] ? ERR_NOT_REGISTERED : ERR_OUT_OF_RESOURCES;
     if (c && c->registered[codec]) for (uint32_t i=1;i<=MAX_INSTANCES;++i) if (!c->instances[i].used) {
@@ -500,29 +542,29 @@ static ABI int32_t ajm_instance_create(uint32_t id, uint32_t codec, uint64_t fla
         }
         *out=i|(codec<<14); r=0; break;
     }
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r;
 }
-static ABI int32_t ajm_instance_destroy(uint32_t id, uint32_t instance) {
-    pthread_mutex_lock(&lock);
+MOD_DEF int32_t ajm_instance_destroy(uint32_t id, uint32_t instance) {
+    AJM_LOCK(&lock);
     Context *c=context(id);
     Instance *in=c ? &c->instances[instance & MAX_INSTANCES] : NULL;
     int32_t r=!c ? ERR_INVALID_CONTEXT : !(instance & MAX_INSTANCES) || !in->used ? ERR_INVALID_INSTANCE : 0;
     if (!r) { instance_release(in); memset(in,0,sizeof(*in)); }
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r;
 }
-static ABI uint32_t ajm_instance_codec(uint32_t instance) { return (instance>>14)&0x1f; }
-static ABI int32_t ajm_batch_start(uint32_t id, unsigned char *buffer, uint32_t size, int priority,
+MOD_DEF uint32_t ajm_instance_codec(uint32_t instance) { return (instance>>14)&0x1f; }
+MOD_DEF int32_t ajm_batch_start(uint32_t id, unsigned char *buffer, uint32_t size, int priority,
                                    BatchError *error, uint32_t *out) {
     (void)priority;
     if (size & 7) return ERR_MALFORMED_BATCH;
-    pthread_mutex_lock(&lock);
+    AJM_LOCK(&lock);
     Context *c=context(id);
-    if (!c) { pthread_mutex_unlock(&lock); return ERR_INVALID_CONTEXT; }
+    if (!c) { AJM_UNLOCK(&lock); return ERR_INVALID_CONTEXT; }
     int slot=-1;
     for (int i=0;i<MAX_BATCHES;++i) if (!batches[i].used) { slot=i; break; }
-    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_OUT_OF_RESOURCES; }
+    if (slot<0) { AJM_UNLOCK(&lock); return ERR_OUT_OF_RESOURCES; }
     for (unsigned char *p=buffer, *end=buffer+size; p<end;) {
         Chunk chunk; memcpy(&chunk,p,8);
         unsigned char *body=p+8;
@@ -531,7 +573,7 @@ static ABI int32_t ajm_batch_start(uint32_t id, unsigned char *buffer, uint32_t 
         Job job;
         if (ident(chunk.word)!=IDENT_JOB || p>end || parse_job(body,chunk.size,&job)) {
             if (error) { error->error_code=ERR_MALFORMED_BATCH; error->job_address=body-8; error->command_offset=(uint32_t)(body-8-buffer); error->job_return_address=NULL; }
-            pthread_mutex_unlock(&lock);
+            AJM_UNLOCK(&lock);
             return ERR_MALFORMED_BATCH;
         }
         run_job(c,payload(chunk.word),&job);
@@ -539,36 +581,36 @@ static ABI int32_t ajm_batch_start(uint32_t id, unsigned char *buffer, uint32_t 
     batches[slot]=(Batch){1,(int)id,0};
     ++batches_run;
     *out=(uint32_t)slot+1;
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return 0;
 }
-static ABI int32_t ajm_batch_wait(uint32_t id, uint32_t batch, uint32_t timeout, BatchError *error) {
+MOD_DEF int32_t ajm_batch_wait(uint32_t id, uint32_t batch, uint32_t timeout, BatchError *error) {
     (void)timeout; (void)error;
-    pthread_mutex_lock(&lock);
+    AJM_LOCK(&lock);
     int32_t r=!context(id) ? ERR_INVALID_CONTEXT : !batch || batch>MAX_BATCHES || !batches[batch-1].used ? ERR_INVALID_BATCH : 0;
     if (!r) { if (batches[batch-1].canceled) r=ERR_CANCELLED; batches[batch-1].used=0; }
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r;
 }
-static ABI int32_t ajm_batch_cancel(uint32_t id, uint32_t batch) {
-    pthread_mutex_lock(&lock);
+MOD_DEF int32_t ajm_batch_cancel(uint32_t id, uint32_t batch) {
+    AJM_LOCK(&lock);
     int32_t r=!context(id) ? ERR_INVALID_CONTEXT : !batch || batch>MAX_BATCHES || !batches[batch-1].used ? ERR_INVALID_BATCH : 0;
-    pthread_mutex_unlock(&lock);
+    AJM_UNLOCK(&lock);
     return r; /* already processed at submission: nothing to cancel */
 }
-static ABI int32_t ajm_error_dump(void) { return 0; }
-static ABI int32_t ajm_memory_register(uint32_t id, void *p, uint64_t pages) { (void)p; (void)pages; return context(id) ? 0 : ERR_INVALID_CONTEXT; }
+MOD_DEF int32_t ajm_error_dump(void) { return 0; }
+MOD_DEF int32_t ajm_memory_register(uint32_t id, void *p, uint64_t pages) { (void)p; (void)pages; return context(id) ? 0 : ERR_INVALID_CONTEXT; }
 
 static const RuntimeExport exports[]={
-    {"sceAjmInitialize",ajm_initialize}, {"sceAjmFinalize",ajm_finalize},
-    {"sceAjmModuleRegister",ajm_module_register}, {"sceAjmModuleUnregister",ajm_module_unregister},
-    {"sceAjmInstanceCreate",ajm_instance_create}, {"sceAjmInstanceDestroy",ajm_instance_destroy},
-    {"sceAjmInstanceCodecType",ajm_instance_codec},
-    {"sceAjmBatchJobControlBufferRa",job_control}, {"sceAjmBatchJobRunBufferRa",job_run},
-    {"sceAjmBatchJobRunSplitBufferRa",job_run_split}, {"sceAjmBatchJobInlineBuffer",job_inline},
-    {"sceAjmBatchStartBuffer",ajm_batch_start}, {"sceAjmBatchWait",ajm_batch_wait},
-    {"sceAjmBatchCancel",ajm_batch_cancel}, {"sceAjmBatchErrorDump",ajm_error_dump},
-    {"sceAjmMemoryRegister",ajm_memory_register}, {"sceAjmDecMp3ParseFrame",ajm_mp3_parse_frame},
+    {"sceAjmInitialize",MOD_ENTRY(ajm_initialize)}, {"sceAjmFinalize",MOD_ENTRY(ajm_finalize)},
+    {"sceAjmModuleRegister",MOD_ENTRY(ajm_module_register)}, {"sceAjmModuleUnregister",MOD_ENTRY(ajm_module_unregister)},
+    {"sceAjmInstanceCreate",MOD_ENTRY(ajm_instance_create)}, {"sceAjmInstanceDestroy",MOD_ENTRY(ajm_instance_destroy)},
+    {"sceAjmInstanceCodecType",MOD_ENTRY(ajm_instance_codec)},
+    {"sceAjmBatchJobControlBufferRa",MOD_ENTRY(job_control)}, {"sceAjmBatchJobRunBufferRa",MOD_ENTRY(job_run)},
+    {"sceAjmBatchJobRunSplitBufferRa",MOD_ENTRY(job_run_split)}, {"sceAjmBatchJobInlineBuffer",MOD_ENTRY(job_inline)},
+    {"sceAjmBatchStartBuffer",MOD_ENTRY(ajm_batch_start)}, {"sceAjmBatchWait",MOD_ENTRY(ajm_batch_wait)},
+    {"sceAjmBatchCancel",MOD_ENTRY(ajm_batch_cancel)}, {"sceAjmBatchErrorDump",MOD_ENTRY(ajm_error_dump)},
+    {"sceAjmMemoryRegister",MOD_ENTRY(ajm_memory_register)}, {"sceAjmDecMp3ParseFrame",MOD_ENTRY(ajm_mp3_parse_frame)},
 };
 uintptr_t runtime_ajm_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_ajm_report(void) {

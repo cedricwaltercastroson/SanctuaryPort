@@ -10,11 +10,36 @@
  * Mouse Forward, Wheel Up and Wheel Down (see mouse_names). */
 #define _GNU_SOURCE
 #include "runtime.h"
+#if defined(SANC_NATIVE_PAD)
+#include "abi/native_module.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_pad_##n
+void sanc_guest_pad_pad_init(void);
+void sanc_guest_pad_pad_open(void);
+void sanc_guest_pad_pad_close(void);
+void sanc_guest_pad_pad_read_state(void);
+void sanc_guest_pad_pad_read(void);
+void sanc_guest_pad_pad_info(void);
+void sanc_guest_pad_pad_vibration(void);
+void sanc_guest_pad_pad_ok_handle(void);
+void sanc_guest_pad_pad_ok_handle_flag(void);
+void sanc_guest_pad_pad_light_bar(void);
+#include "abi/pad_host_names.h"
+#else
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
+
 #include "gpu/sanctuarygpu.h"
 #include <stdio.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(SANC_NATIVE_PAD) && defined(_WIN32)
+#include "abi/native_media_host.h"
+#else
 #include <pthread.h>
+#endif
 #include <time.h>
 #include <math.h>
 #include <SDL3/SDL.h>
@@ -64,8 +89,8 @@ typedef struct {
 } ControllerInfo;
 _Static_assert(sizeof(PadData)==120,"OrbisPadData layout");
 _Static_assert(sizeof(PadTouch)==8,"OrbisPadTouch layout");
-_Static_assert(__builtin_offsetof(PadData,touches)==60,"OrbisPadData touch offset");
-_Static_assert(__builtin_offsetof(PadData,timestamp)==80,"OrbisPadData timestamp offset");
+_Static_assert(offsetof(PadData,touches)==60,"OrbisPadData touch offset");
+_Static_assert(offsetof(PadData,timestamp)==80,"OrbisPadData timestamp offset");
 _Static_assert(sizeof(ControllerInfo)==28,"OrbisPadControllerInformation layout");
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
@@ -95,7 +120,13 @@ static uint64_t first_down_us[32];            /* when each button was last seen 
 static size_t reads;
 static uint8_t connected_count;
 
-static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u; }
+static uint64_t now_us(void) {
+#if defined(SANC_NATIVE_PAD) && defined(_WIN32)
+    return sanc_media_monotonic_ns()/1000;
+#else
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u;
+#endif
+}
 static uint8_t axis(int16_t v) { int x=(v+32768)>>8; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
 static uint8_t trigger(int16_t v) { int x=v>>7; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
 static uint16_t touch_axis(float v, int max) {
@@ -134,8 +165,13 @@ static void play_click(PadData *d) {
     if (now>=down && now<up) d->buttons|=BTN_TOUCHPAD;
 }
 
+static bool input_disabled(const char *name) {
+    const char *value=getenv(name);
+    return value && !strcmp(value,"1");
+}
 /* Opens the first gamepad SDL knows about; called under lock. */
 static SDL_Gamepad *current_gamepad(void) {
+    if (input_disabled("SANCTUARY_DISABLE_GAMEPAD")) return NULL;
     if (!sdl_ready) sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
     if (sdl_ready<0) return NULL;
     /* SANCTUARY_VIRTUAL_PAD=1 (development): an SDL virtual gamepad, so scripted runs take the
@@ -226,6 +262,7 @@ static int seated(SDL_JoystickID id, SDL_Gamepad *first) {
     return 0;
 }
 static void refresh_extra_pads(void) {
+    if (input_disabled("SANCTUARY_DISABLE_GAMEPAD")) return;
     SDL_Gamepad *first=current_gamepad();
     for (int u=2;u<=MAX_PLAYERS;++u)
         if (extra_pad[u] && !SDL_GamepadConnected(extra_pad[u])) {
@@ -475,12 +512,61 @@ static int apply_button_map(ButtonMap *map, const char *spec, bool keyboard) {
     return used;
 }
 
+#if defined(SANC_NATIVE_PAD)
+/* Publish the resolved keyboard map once, after SDL has validated the sources.
+ * The renderer only reads immutable strings after the release/acquire flag;
+ * it must never take the pad lock while holding the overlay mutex. */
+static char legend_rows[26][256];
+static SDL_AtomicInt legend_ready;
+const char *nephalem_key_legend_row(int row) {
+    if (!SDL_GetAtomicInt(&legend_ready) || row<0 || row>=26 || !legend_rows[row][0]) return NULL;
+    return legend_rows[row];
+}
+static void publish_key_legend(void) {
+    static const char *labels[]={"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "L3", "R3",
+        "Options", "Touchpad left", "Touchpad right", "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right",
+        "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
+        "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right"};
+    int row=0, label=0;
+    if (input_disabled("SANCTUARY_DISABLE_KEYBOARD")) {
+        snprintf(legend_rows[row++],256,"Keyboard disabled (controller only)");
+    } else {
+        for (size_t i=0;i<sizeof(ps_names)/sizeof(*ps_names);++i) {
+            if (!strcmp(ps_names[i].name,"touchpad")) continue; // alias
+            const uint32_t ps=ps_names[i].ps;
+            const char *title=labels[label++];
+            char *out=legend_rows[row++];
+            size_t used=(size_t)snprintf(out,256,"%s: ",title);
+            bool found=false;
+            for (size_t j=0;j<key_map.count && used<255;++j) {
+                if (key_map.entries[j].ps!=ps) continue;
+                int source=key_map.entries[j].source;
+                const char *name=NULL;
+                for (size_t m=0;m<sizeof(mouse_names)/sizeof(*mouse_names);++m)
+                    if (mouse_names[m].source==source) name=mouse_names[m].name;
+                if (!name) name=SDL_GetScancodeName((SDL_Scancode)source);
+                if (!name || !*name) name="Unknown key";
+                int n=snprintf(out+used,256-used,"%s%s",found?" / ":"",name);
+                if (n<0) break;
+                used+= (size_t)n;
+                found=true;
+            }
+            if (!found && used<255) snprintf(out+used,256-used,"Unassigned");
+        }
+    }
+    SDL_SetAtomicInt(&legend_ready,1);
+}
+#endif
+
 static void load_button_maps(void) {
     static bool loaded;
     if (loaded) return;
     loaded=true;
     const int pad=apply_button_map(&pad_map,getenv("SANCTUARY_PAD_MAP"),false);
     const int keys=apply_button_map(&key_map,getenv("SANCTUARY_KEY_MAP"),true);
+#if defined(SANC_NATIVE_PAD)
+    publish_key_legend();
+#endif
     if (pad || keys) printf("Runtime: pad map: %d gamepad and %d keyboard buttons remapped\n",pad,keys);
 }
 
@@ -503,13 +589,18 @@ static void sample_host(PadData *d) {
     neutral(d);
     SDL_Gamepad *g=current_gamepad();
     watch_wheel();
-    if (sanctuarygpu_overlay_captures_input()) { drop_wheel(); return; } /* settings menu open: neutral input */
+    if (sanctuarygpu_overlay_captures_input()) {
+        drop_wheel();
+        return;
+    } /* settings menu open: neutral input */
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     load_button_maps();
     read_gamepad(g,d);
     /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
      * follows the keys only while one of them is held. */
-    if (!k) return;
+    if (!k || input_disabled("SANCTUARY_DISABLE_KEYBOARD")) {
+        return;
+    }
     const SDL_MouseButtonFlags mouse=SDL_GetMouseState(NULL,NULL);
     const bool wheel[2]={wheel_held(0,d->timestamp),wheel_held(1,d->timestamp)};
     const uint32_t pad_buttons=d->buttons;
@@ -696,7 +787,7 @@ static void apply_mouse_aim(PadData *d) {
     const float dx=SDL_SetAtomicInt(&mouse_motion[0],0)/16.0f, dy=SDL_SetAtomicInt(&mouse_motion[1],0)/16.0f;
     uint64_t step=d->timestamp-aim.last;
     aim.last=d->timestamp;
-    if (!(d->buttons & BTN_L2)) { aim.moved=0; aim.held=false; return; }
+    if (input_disabled("SANCTUARY_DISABLE_KEYBOARD") || !(d->buttons & BTN_L2)) { aim.moved=0; aim.held=false; return; }
     if (!aim.held) { aim.held=true; aim.offset_x=aim.offset_y=0; }  /* a new press: the centre is here */
     const float sensitivity=sanctuarygpu_mouse_aim_sensitivity()/100.0f;
     if (sanctuarygpu_mouse_aim_style()==1) {
@@ -840,9 +931,9 @@ void runtime_pad_unseat(int user) {
 }
 
 static int valid(int32_t handle) { return handle>=1 && handle<=MAX_PLAYERS && opened_user[handle]; }
-static ABI int32_t pad_init(void) { pthread_mutex_lock(&lock); initialized=1; pthread_mutex_unlock(&lock); return 0; }
+MOD_DEF int32_t pad_init(void) { pthread_mutex_lock(&lock); initialized=1; pthread_mutex_unlock(&lock); return 0; }
 volatile int runtime_pad_opened;
-static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const void *param) {
+MOD_DEF int32_t pad_open(int32_t user, int32_t type, int32_t index, const void *param) {
     (void)param;
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (user<1 || user>MAX_PLAYERS) return ERR_INVALID_ARG;
@@ -857,11 +948,11 @@ static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const voi
     else printf("Runtime: pad opened for user %d (gamepad %d)\n",user,user);
     return user; /* PAD_HANDLE for user 1 */
 }
-static ABI int32_t pad_close(int32_t handle) {
+MOD_DEF int32_t pad_close(int32_t handle) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     opened_user[handle]=0; return 0;
 }
-static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
+MOD_DEF int32_t pad_read_state(int32_t handle, PadData *data) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     if (!data) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
@@ -873,13 +964,17 @@ static ABI int32_t pad_read_state(int32_t handle, PadData *data) {
     return 0;
 }
 /* Buffered read: the port samples once per call, so one entry is returned. */
-static ABI int32_t pad_read(int32_t handle, PadData *data, int32_t count) {
+MOD_DEF int32_t pad_read(int32_t handle, PadData *data, int32_t count) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     if (!data || count<1 || count>64) return ERR_INVALID_ARG;
     pad_read_state(handle,data);
     return 1;
 }
-static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
+#if defined(SANC_NATIVE_PAD) && defined(_WIN32) && defined(NEPHALEM_RUNTIME_BUILD_MARKER)
+/* Retain the native pad build identity even with LTCG. */
+const char nephalem_runtime_build_marker[] = NEPHALEM_RUNTIME_BUILD_MARKER;
+#endif
+MOD_DEF int32_t pad_info(int32_t handle, ControllerInfo *info) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     if (!info) return ERR_INVALID_ARG;
     memset(info,0,sizeof(*info));
@@ -892,7 +987,7 @@ static ABI int32_t pad_info(int32_t handle, ControllerInfo *info) {
     pthread_mutex_unlock(&lock);
     return 0;
 }
-static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
+MOD_DEF int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     if (!param) return ERR_INVALID_ARG;
     pthread_mutex_lock(&lock);
@@ -912,21 +1007,21 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     pthread_mutex_unlock(&lock);
     return 0;
 }
-static ABI int32_t pad_ok_handle(int32_t handle) { return valid(handle) ? 0 : ERR_INVALID_HANDLE; }
-static ABI int32_t pad_ok_handle_flag(int32_t handle, uint8_t flag) { (void)flag; return pad_ok_handle(handle); }
+MOD_DEF int32_t pad_ok_handle(int32_t handle) { return valid(handle) ? 0 : ERR_INVALID_HANDLE; }
+MOD_DEF int32_t pad_ok_handle_flag(int32_t handle, uint8_t flag) { (void)flag; return pad_ok_handle(handle); }
 
-static ABI int32_t pad_light_bar(int32_t handle, const uint8_t *rgb) {
+MOD_DEF int32_t pad_light_bar(int32_t handle, const uint8_t *rgb) {
     if (!valid(handle)) return ERR_INVALID_HANDLE;
     (void)rgb; return 0;
 }
 static const RuntimeExport exports[]={
-    {"scePadSetLightBar",pad_light_bar}, {"scePadResetLightBar",pad_ok_handle},
-    {"scePadInit",pad_init}, {"scePadOpen",pad_open}, {"scePadClose",pad_close},
-    {"scePadReadState",pad_read_state}, {"scePadRead",pad_read},
-    {"scePadGetControllerInformation",pad_info}, {"scePadSetVibration",pad_vibration},
-    {"scePadResetOrientation",pad_ok_handle},
-    {"scePadSetAngularVelocityDeadbandState",pad_ok_handle_flag}, {"scePadSetTiltCorrectionState",pad_ok_handle_flag},
-    {"scePadSetMotionSensorState",pad_ok_handle_flag},
+    {"scePadSetLightBar",MOD_ENTRY(pad_light_bar)}, {"scePadResetLightBar",MOD_ENTRY(pad_ok_handle)},
+    {"scePadInit",MOD_ENTRY(pad_init)}, {"scePadOpen",MOD_ENTRY(pad_open)}, {"scePadClose",MOD_ENTRY(pad_close)},
+    {"scePadReadState",MOD_ENTRY(pad_read_state)}, {"scePadRead",MOD_ENTRY(pad_read)},
+    {"scePadGetControllerInformation",MOD_ENTRY(pad_info)}, {"scePadSetVibration",MOD_ENTRY(pad_vibration)},
+    {"scePadResetOrientation",MOD_ENTRY(pad_ok_handle)},
+    {"scePadSetAngularVelocityDeadbandState",MOD_ENTRY(pad_ok_handle_flag)}, {"scePadSetTiltCorrectionState",MOD_ENTRY(pad_ok_handle_flag)},
+    {"scePadSetMotionSensorState",MOD_ENTRY(pad_ok_handle_flag)},
 };
 uintptr_t runtime_pad_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_pad_report(void) { printf("Runtime: pad reads=%zu, gamepad=%s\n",reads,gamepad ? SDL_GetGamepadName(gamepad) : "none"); }

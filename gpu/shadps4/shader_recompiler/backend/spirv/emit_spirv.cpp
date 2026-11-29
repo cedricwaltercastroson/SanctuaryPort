@@ -637,7 +637,7 @@ void SetupFloatMode(EmitContext& ctx, const Profile& profile, const RuntimeInfo&
 void PatchPhiNodes(const IR::Program& program, EmitContext& ctx) {
     auto inst{program.blocks.front()->begin()};
     size_t block_index{0};
-    ctx.PatchDeferredPhi([&](u32 phi_arg, Id first_parent) {
+    ctx.PatchDeferredPhi([&](size_t phi_arg, Id first_parent) {
         if (phi_arg == 0) {
             ++inst;
             while (inst == program.blocks[block_index]->end() ||

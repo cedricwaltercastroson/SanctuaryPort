@@ -1235,6 +1235,14 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
     if (sel.worker) {
         // sanctuary: draw-preparation worker: look up only, with the worker's own Info copy.
         auto& worker = *sel.worker;
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+        // StageSpecialization allocates C++ objects while reading guest memory.
+        // Native MASM recovery cannot safely jump through those destructors.
+        // Reject speculative preparation and let the original GPU-thread path
+        // handle this draw until a lifetime-safe recovery implementation exists.
+        worker.failed = true;
+        return {};
+#else
         std::shared_lock lk{programs_mutex};
         const auto found_program = program_cache.find(params.hash);
         if (found_program == program_cache.end() || !found_program->second->info_template) {
@@ -1270,6 +1278,7 @@ PipelineCache::Result PipelineCache::GetProgram(PipelineSelection& sel, HwStage 
             {program, params.hash, hw_stage, info.pgm_base, &info.flattened_ud_buf});
         return std::make_tuple(&info, it->module, it->spec.fetch_shader_data,
                                HashCombine(params.hash, perm_idx));
+#endif
     }
 
     auto it_pgm = program_cache.find(params.hash); // this thread is the only writer

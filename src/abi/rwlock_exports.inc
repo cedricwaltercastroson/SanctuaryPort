@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+SANC_EXPORT(rw_init, 3)
+SANC_EXPORT(rw_read, 1)
+SANC_EXPORT(rw_write, 1)
+SANC_EXPORT(rw_tryread, 1)
+SANC_EXPORT(rw_trywrite, 1)
+SANC_EXPORT(rw_timedread, 2)
+SANC_EXPORT(rw_timedwrite, 2)
+SANC_EXPORT(rw_unlock, 1)
+SANC_EXPORT(rw_destroy, 1)

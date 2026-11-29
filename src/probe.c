@@ -13,7 +13,14 @@
 #ifdef _WIN32
 #include "redzone.h"
 #endif
-#if !defined(__x86_64__) || !defined(__GNUC__)
+#if defined(SANC_NATIVE_LOADER)
+#if !defined(_MSC_VER) || !defined(_M_X64) || defined(__clang__)
+#error Native loader requires Microsoft x64 C compiler.
+#endif
+#include "abi/native_guest_call.h"
+#include <intrin.h>
+#include <process.h>
+#elif !defined(__x86_64__) || !defined(__GNUC__)
 #error This prototype requires x86-64 GCC or Clang (including MinGW).
 #endif
 #ifdef _WIN32
@@ -85,13 +92,18 @@ static void protect(void *p, size_t size, unsigned flags) {
     if (mprotect(p, size, mode)) fail("mprotect failed");
 #endif
 }
+#ifdef SANC_NATIVE_LOADER
+__declspec(noreturn) void sanc_host_loader_unresolved(uint32_t id, uintptr_t argument, uintptr_t return_address) {
+#else
 static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argument) {
+    uintptr_t return_address=(uintptr_t)__builtin_return_address(0);
+#endif
     if (id >= import_count) fail("bad import trap index");
     printf("STOP: first unsupported PS4 import: %s (index %u)\n", names[id], id);
     printf("API: %s\n", runtime_import_name(names[id]));
     printf("Caller return offset: 0x%" PRIxPTR "; first argument: 0x%" PRIxPTR "\n",
-           (uintptr_t)__builtin_return_address(0) - (uintptr_t)image, argument);
-    uintptr_t caller=(uintptr_t)__builtin_return_address(0)-(uintptr_t)image;
+           return_address - (uintptr_t)image, argument);
+    uintptr_t caller=return_address-(uintptr_t)image;
     for (uint64_t m=0;m<module_count;++m)
         if (caller>=modules[m].base && caller-modules[m].base<modules[m].size)
             printf("Caller in linked module %" PRIu64 " (%s): +0x%" PRIxPTR "\n",m,m==0 ? "libc.prx" : "system module",caller-modules[m].base);
@@ -109,7 +121,11 @@ __asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
         " mov %rdi,%rax\n mov %rsi,%rdi\n mov %rdx,%rsi\n call *%rax\n"
         " mov %rbp,%rsp\n pop %rbp\n ret\n");
 #endif
+#ifdef SANC_NATIVE_LOADER
+void sanc_host_loader_exit(void) { puts("Runtime: process finalizer callback reached"); }
+#else
 static ABI void guest_exit(void) { puts("Runtime: process finalizer callback reached"); }
+#endif
 #ifdef _WIN32
 static void describe_address(char *out, size_t size, uintptr_t address) {
     HMODULE module=NULL;
@@ -256,9 +272,17 @@ static void report_exit_caller(void) {
     }
     fflush(stderr);
 }
+#ifdef SANC_NATIVE_LOADER
+static volatile LONG fatal_reported;
+#else
 static int fatal_reported;
+#endif
 static LONG fatal_exception(EXCEPTION_POINTERS *info) {
+#ifdef SANC_NATIVE_LOADER
+    if (InterlockedExchange(&fatal_reported,1)) { Sleep(INFINITE); }
+#else
     if (__atomic_exchange_n(&fatal_reported,1,__ATOMIC_ACQ_REL)) { Sleep(INFINITE); }
+#endif
     const EXCEPTION_RECORD *record=info->ExceptionRecord;
     const CONTEXT *c=info->ContextRecord;
     char where[MAX_PATH+64];
@@ -662,43 +686,6 @@ static void apply_patches(const char *path, Segment *segments, uint64_t ns, cons
     fclose(f);
     printf("Patches: %" PRIu64 " writes, %" PRIu64 " bytes applied, %" PRIu64 " pointers rebased\n",count,bytes,rebased);
 }
-/* Restarts the game through run.sh (the settings menu: a new render resolution is a patch
- * applied at start). Descriptors are closed first so the old GPU device and its memory are
- * released before the new process opens its own. */
-void runtime_restart(void) {
-    fflush(NULL);
-#ifdef _WIN32
-    /* run.py sets SANCTUARY_RESTART_COMMAND: the launch command line, started again (new patches). */
-    const char *command=getenv("SANCTUARY_RESTART_COMMAND");
-    puts("Runtime: restarting through run.py");
-    if (!command || !*command) { fputs("runtime_restart: SANCTUARY_RESTART_COMMAND is not set\n",stderr); _exit(1); }
-    char *line=_strdup(command);
-    /* Same output handles: a launcher reading the game's log keeps reading the new launch. */
-    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
-                          .hStdInput=GetStdHandle(STD_INPUT_HANDLE),.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE),
-                          .hStdError=GetStdHandle(STD_ERROR_HANDLE)};
-    PROCESS_INFORMATION process;
-    if (!line || !CreateProcessA(NULL,line,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process)) {
-        fprintf(stderr,"runtime_restart: CreateProcess failed (%lu)\n",GetLastError()); _exit(1);
-    }
-    CloseHandle(process.hThread); CloseHandle(process.hProcess);
-    /* The new launch waits for this process's GPU device to go away (run.py --after). */
-    TerminateProcess(GetCurrentProcess(),0);
-#else
-    const char *command = getenv("SANCTUARY_RESTART_COMMAND");
-    syscall(SYS_close_range, 3u, ~0u, 0u);
-    if (command && *command) {
-        puts("Runtime: restarting through SANCTUARY_RESTART_COMMAND");
-        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
-    } else {
-        puts("Runtime: restarting through run.sh");
-        execlp("bash", "bash", "run.sh", (char *)NULL);
-    }
-    perror("runtime_restart: exec");
-    _exit(1);
-#endif
-}
-
 /* The guest code needs the PS4's instruction sets (#33, #66); SANCTUARY_CPU_CHECK=0 skips this. A
  * missing fatal set prints STOP and returns 0; the rewritable ones go to cpu_missing_sets, named
  * in missing. */
@@ -977,7 +964,11 @@ int main(int argc, char **argv) {
         unsigned char *t = traps + i * 32;
         /* SysV: mov edi, index; movabs rax, handler; jmp rax. No fake return values. */
         uint32_t index = (uint32_t)i;
+#ifdef SANC_NATIVE_LOADER
+        uintptr_t handler = (uintptr_t)sanc_guest_loader_unresolved;
+#else
         uintptr_t handler = (uintptr_t)unresolved;
+#endif
         t[0] = 0x48; t[1] = 0x89; t[2] = 0xfe; /* mov rsi,rdi: preserve arg0 */
         t[3] = 0xbf; memcpy(t + 4, &index, 4);
         t[8] = 0x48; t[9] = 0xb8; memcpy(t + 10, &handler, 8);
@@ -1062,8 +1053,12 @@ int main(int argc, char **argv) {
         /* Dependencies start in link order (libc first), as the PS4 dynamic linker does. */
         for (uint64_t m=0;m<module_count;++m) {
             printf("Starting linked module %" PRIu64 " at image offset 0x%" PRIx64 "; native bindings=%" PRIu64 "\n",m,modules[m].init,nb);
+#ifdef SANC_NATIVE_LOADER
+            int result=(int)sanc_guest_call3((uintptr_t)(image+modules[m].init),0,0,0);
+#else
             typedef int (ABI *ModuleInit)(uint64_t,void *,void *);
             int result=((ModuleInit)(image+modules[m].init))(0,NULL,NULL);
+#endif
             printf("Module %" PRIu64 " initializer returned %d\n",m,result);
             if (result) fail("module initializer failed");
         }
@@ -1080,8 +1075,12 @@ int main(int argc, char **argv) {
     entered_game=1;
     struct { uint64_t argc; const char *argv[2]; } params = {1, {"/app0/eboot.bin", NULL}};
 #ifdef _WIN32
+#ifdef SANC_NATIVE_LOADER
+    (void)sanc_guest_call3((uintptr_t)(image+entry),(uintptr_t)&params,(uintptr_t)sanc_guest_loader_exit,0);
+#else
     typedef void (ABI *Entry)(void *, void (ABI *)(void));
     ((Entry)(image + entry))(&params, guest_exit);
+#endif
 #else
     /* The guest main thread runs on a stack below 1 TiB like PS4 stacks. */
     enum { MAIN_STACK=8*1024*1024 };

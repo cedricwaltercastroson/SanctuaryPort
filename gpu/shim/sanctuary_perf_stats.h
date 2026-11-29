@@ -37,6 +37,30 @@ struct Sample {
     double ram_used_gb = -1.0, ram_total_gb = -1.0, vram_used_gb = -1.0, vram_total_gb = -1.0;
 };
 
+// Tracks successful swapchain present intervals, independently of HUD visibility.
+// The first sample and interruptions do not manufacture a frame rate.
+class PresentRate {
+public:
+    void Observe(double now_ms, bool success) {
+        if (!success) { valid = false; average = 0.0f; return; }
+        const double delta = now_ms - previous;
+        if (valid && delta > 0.0 && delta < 1000.0) {
+            const float ms = static_cast<float>(delta);
+            average = average > 0.0f ? average * 0.95f + ms * 0.05f : ms;
+        } else {
+            average = 0.0f;
+        }
+        previous = now_ms;
+        valid = true;
+    }
+    float FrameMs() const { return average; }
+    float Fps() const { return average > 0.0f ? 1000.0f / average : 0.0f; }
+private:
+    double previous = 0.0;
+    float average = 0.0f;
+    bool valid = false;
+};
+
 /// Process CPU time over wall time on every core, 0 to 100; -1 without a wall interval.
 inline float CpuPercent(uint64_t process_delta, uint64_t wall_delta, unsigned cores) {
     if (!wall_delta || !cores) {
@@ -65,11 +89,13 @@ inline std::string Format(const Sample& s, unsigned mask, bool row) {
         }
     };
     if (mask & Fps) {
-        std::snprintf(part, sizeof(part), "%.0f FPS", s.fps);
+        if (s.fps > 0.0f) std::snprintf(part, sizeof(part), "%.0f FPS", s.fps);
+        else std::snprintf(part, sizeof(part), "FPS n/a");
         add();
     }
     if (mask & FrameTime) {
-        std::snprintf(part, sizeof(part), "%.1f ms", s.frame_ms);
+        if (s.frame_ms > 0.0f) std::snprintf(part, sizeof(part), "%.1f ms", s.frame_ms);
+        else std::snprintf(part, sizeof(part), "Frametime n/a");
         add();
     }
     if (mask & Upscaler) {

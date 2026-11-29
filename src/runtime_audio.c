@@ -8,10 +8,49 @@
  * ports only follow the clock. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#if defined(SANC_NATIVE_AUDIO)
+#include "abi/native_module.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_audio_##n
+void sanc_guest_audio_audio_init(void);
+void sanc_guest_audio_audio_open(void);
+void sanc_guest_audio_audio_close(void);
+void sanc_guest_audio_audio_output(void);
+void sanc_guest_audio_audio_outputs(void);
+void sanc_guest_audio_audio_volume(void);
+void sanc_guest_audio_audio_mix_level_pad(void);
+void sanc_guest_audio_audio_state(void);
+void sanc_guest_audio_audio_last_time(void);
+void sanc_guest_audio_a3d_init(void);
+void sanc_guest_audio_a3d_term(void);
+void sanc_guest_audio_a3d_defaults(void);
+void sanc_guest_audio_a3d_port_open(void);
+void sanc_guest_audio_a3d_port_close(void);
+void sanc_guest_audio_a3d_port_any(void);
+void sanc_guest_audio_a3d_flush(void);
+void sanc_guest_audio_a3d_object_reserve(void);
+void sanc_guest_audio_a3d_object_unreserve(void);
+void sanc_guest_audio_a3d_object_attributes(void);
+void sanc_guest_audio_a3d_bed_write(void);
+void sanc_guest_audio_a3d_advance(void);
+void sanc_guest_audio_a3d_push(void);
+void sanc_guest_audio_a3d_queue_level(void);
+void sanc_guest_audio_a3d_attributes_supported(void);
+void sanc_guest_audio_a3d_audio_out_open(void);
+#include "abi/audio_host_names.h"
+#else
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(SANC_NATIVE_AUDIO) && defined(_WIN32)
+#include "abi/native_media_host.h"
+#else
 #include <pthread.h>
+#endif
 #include <time.h>
 #include <math.h>
 #include <SDL3/SDL.h>
@@ -51,7 +90,13 @@ static Port ports[PORTS];
 static int initialized, sdl_ready=-1;
 static size_t buffers_out, ports_opened;
 
-static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec; }
+static uint64_t now_ns(void) {
+#if defined(SANC_NATIVE_AUDIO) && defined(_WIN32)
+    return sanc_media_monotonic_ns();
+#else
+    struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000000u+(uint64_t)t.tv_nsec;
+#endif
+}
 static void sleep_until(uint64_t deadline) {
 #ifdef _WIN32
     /* winpthreads' clock_nanosleep only takes CLOCK_REALTIME (EINVAL otherwise). */
@@ -109,14 +154,14 @@ static Port *port_of(int32_t handle, int32_t *error) {
     return &ports[id];
 }
 
-static ABI int32_t audio_init(void) {
+MOD_DEF int32_t audio_init(void) {
     pthread_mutex_lock(&table_lock);
     int32_t r=initialized ? ERR_ALREADY_INIT : 0;
     initialized=1;
     pthread_mutex_unlock(&table_lock);
     return r;
 }
-static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_t length, uint32_t freq, uint32_t param) {
+MOD_DEF int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_t length, uint32_t freq, uint32_t param) {
     (void)user; (void)index;
     if (!initialized) return ERR_NOT_INIT;
     if (!length || length>2048 || (length & 0xff)) return ERR_INVALID_SIZE;
@@ -158,7 +203,7 @@ static ABI int32_t audio_open(int32_t user, int32_t type, int32_t index, uint32_
            p->downmix ? ", downmixed to stereo" : "");
     return (type<<16) | id | 0x20000000;
 }
-static ABI int32_t audio_close(int32_t handle) {
+MOD_DEF int32_t audio_close(int32_t handle) {
     pthread_mutex_lock(&table_lock);
     int32_t error=0;
     Port *p=port_of(handle,&error);
@@ -242,9 +287,9 @@ static int32_t output_port(int32_t handle, const void *data, int pace) {
     pthread_mutex_unlock(&p->lock);
     return data ? (int32_t)samples : 0;
 }
-static ABI int32_t audio_output(int32_t handle, const void *data) { return output_port(handle,data,1); }
+MOD_DEF int32_t audio_output(int32_t handle, const void *data) { return output_port(handle,data,1); }
 typedef struct { int32_t handle; const void *data; } OutputParam;
-static ABI int32_t audio_outputs(const OutputParam *params, uint32_t count) {
+MOD_DEF int32_t audio_outputs(const OutputParam *params, uint32_t count) {
     if (!params) return ERR_INVALID_POINTER;
     if (!count || count>PORTS) return ERR_PORT_FULL;
     int32_t result=0;
@@ -253,7 +298,7 @@ static ABI int32_t audio_outputs(const OutputParam *params, uint32_t count) {
     for (uint32_t i=0;i<count;++i) { int32_t r=output_port(params[i].handle,params[i].data,i==0); if (r<0) return r; result=r; }
     return result;
 }
-static ABI int32_t audio_volume(int32_t handle, int32_t flags, const int32_t *volume) {
+MOD_DEF int32_t audio_volume(int32_t handle, int32_t flags, const int32_t *volume) {
     int32_t error=0;
     pthread_mutex_lock(&table_lock);
     Port *p=port_of(handle,&error);
@@ -270,7 +315,7 @@ static ABI int32_t audio_volume(int32_t handle, int32_t flags, const int32_t *vo
 }
 /* Mix of a pad-speaker port into the TV speakers: accepted (pad speaker sound already plays on
  * the PC's output). */
-static ABI int32_t audio_mix_level_pad(int32_t handle, int32_t level) {
+MOD_DEF int32_t audio_mix_level_pad(int32_t handle, int32_t level) {
     int32_t error=0;
     pthread_mutex_lock(&table_lock);
     Port *p=port_of(handle,&error);
@@ -279,7 +324,7 @@ static ABI int32_t audio_mix_level_pad(int32_t handle, int32_t level) {
     if (p->type!=4) return ERR_INVALID_TYPE;
     return level<0 || level>VOLUME_0DB ? (int32_t)0x80260014 /* INVALID_MIXLEVEL */ : 0;
 }
-static ABI int32_t audio_state(int32_t handle, PortState *state) {
+MOD_DEF int32_t audio_state(int32_t handle, PortState *state) {
     int32_t error=0;
     pthread_mutex_lock(&table_lock);
     Port *p=port_of(handle,&error);
@@ -294,7 +339,7 @@ static ABI int32_t audio_state(int32_t handle, PortState *state) {
     }
     return 0;
 }
-static ABI int32_t audio_last_time(int32_t handle, uint64_t *time) {
+MOD_DEF int32_t audio_last_time(int32_t handle, uint64_t *time) {
     int32_t error=0;
     pthread_mutex_lock(&table_lock);
     Port *p=port_of(handle,&error);
@@ -328,10 +373,10 @@ static int32_t a3d_out=-1;
 static uint64_t a3d_bed_writes, a3d_object_pcm, a3d_frames_played;
 static pthread_mutex_t a3d_lock=PTHREAD_MUTEX_INITIALIZER;
 
-static ABI int32_t a3d_init(int64_t reserved) { if (reserved) return A3D_INVALID_PARAMETER; a3d_ready=1; return 0; }
-static ABI int32_t a3d_term(void) { if (!a3d_ready) return A3D_NOT_READY; a3d_ready=a3d_open=0; return 0; }
+MOD_DEF int32_t a3d_init(int64_t reserved) { if (reserved) return A3D_INVALID_PARAMETER; a3d_ready=1; return 0; }
+MOD_DEF int32_t a3d_term(void) { if (!a3d_ready) return A3D_NOT_READY; a3d_ready=a3d_open=0; return 0; }
 /* Only the first 0x20 bytes: callers pass the SDK's 32-byte parameters (no num_beds field). */
-static ABI int32_t a3d_defaults(A3dParams *p) {
+MOD_DEF int32_t a3d_defaults(A3dParams *p) {
     A3dParams d={.size=0x20,.granularity=256,.rate=0,.max_objects=512,.queue_depth=2,.buffer_mode=2};
     if (p) memcpy(p,&d,0x20);
     return 0;
@@ -341,7 +386,7 @@ static void a3d_free(void) {
     free(a3d_objects); free(a3d_bed); free(a3d_frames);
     a3d_objects=NULL; a3d_bed=a3d_frames=NULL;
 }
-static ABI int32_t a3d_port_open(int32_t user, const A3dParams *p, uint32_t *port) {
+MOD_DEF int32_t a3d_port_open(int32_t user, const A3dParams *p, uint32_t *port) {
     (void)user;
     if (!a3d_ready) return A3D_NOT_READY;
     if (!p || !port) return A3D_INVALID_PARAMETER;
@@ -363,7 +408,7 @@ static ABI int32_t a3d_port_open(int32_t user, const A3dParams *p, uint32_t *por
     return 0;
 }
 static int a3d_port_ok(uint32_t port) { return a3d_open && port==0; }
-static ABI int32_t a3d_port_close(uint32_t port) {
+MOD_DEF int32_t a3d_port_close(uint32_t port) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     pthread_mutex_lock(&a3d_lock);
     a3d_open=0;
@@ -373,13 +418,13 @@ static ABI int32_t a3d_port_close(uint32_t port) {
     a3d_out=-1;
     return 0;
 }
-static ABI int32_t a3d_port_any(uint32_t port) { return a3d_port_ok(port) ? 0 : A3D_INVALID_PORT; }
-static ABI int32_t a3d_flush(uint32_t port) {
+MOD_DEF int32_t a3d_port_any(uint32_t port) { return a3d_port_ok(port) ? 0 : A3D_INVALID_PORT; }
+MOD_DEF int32_t a3d_flush(uint32_t port) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     pthread_mutex_lock(&a3d_lock); a3d_count=0; pthread_mutex_unlock(&a3d_lock);
     return 0;
 }
-static ABI int32_t a3d_object_reserve(uint32_t port, uint32_t *object) {
+MOD_DEF int32_t a3d_object_reserve(uint32_t port, uint32_t *object) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (!object) return A3D_INVALID_PARAMETER;
     pthread_mutex_lock(&a3d_lock);
@@ -396,7 +441,7 @@ static ABI int32_t a3d_object_reserve(uint32_t port, uint32_t *object) {
 static A3dObject *a3d_object(uint32_t port, uint32_t object) {
     return a3d_port_ok(port) && object<a3d_max_objects && a3d_objects[object].used ? &a3d_objects[object] : NULL;
 }
-static ABI int32_t a3d_object_unreserve(uint32_t port, uint32_t object) {
+MOD_DEF int32_t a3d_object_unreserve(uint32_t port, uint32_t object) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     pthread_mutex_lock(&a3d_lock);
     A3dObject *o=a3d_object(port,object);
@@ -411,7 +456,7 @@ static void a3d_add(float *dst, int stride, const void *src, uint32_t format, ui
         dst[(size_t)f*(size_t)stride+c]+=format ? ((const float *)src)[i] : ((const int16_t *)src)[i]/32768.0f;
     }
 }
-static ABI int32_t a3d_object_attributes(uint32_t port, uint32_t object, uint64_t count, const A3dAttribute *attributes) {
+MOD_DEF int32_t a3d_object_attributes(uint32_t port, uint32_t object, uint64_t count, const A3dAttribute *attributes) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (!count || !attributes) return A3D_INVALID_PARAMETER;
     pthread_mutex_lock(&a3d_lock);
@@ -435,7 +480,7 @@ static ABI int32_t a3d_object_attributes(uint32_t port, uint32_t object, uint64_
     pthread_mutex_unlock(&a3d_lock);
     return 0; /* unknown objects are ignored, like the library */
 }
-static ABI int32_t a3d_bed_write(uint32_t port, uint32_t channels, uint32_t format, const void *buffer, uint32_t frames) {
+MOD_DEF int32_t a3d_bed_write(uint32_t port, uint32_t channels, uint32_t format, const void *buffer, uint32_t frames) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if ((channels!=2 && channels!=6 && channels!=8) || format>1 || !buffer || !frames) return A3D_INVALID_PARAMETER;
     pthread_mutex_lock(&a3d_lock);
@@ -446,7 +491,7 @@ static ABI int32_t a3d_bed_write(uint32_t port, uint32_t channels, uint32_t form
     return 0;
 }
 /* Mixes the written bed and object PCM into the next queued frame. */
-static ABI int32_t a3d_advance(uint32_t port) {
+MOD_DEF int32_t a3d_advance(uint32_t port) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     pthread_mutex_lock(&a3d_lock);
     if (a3d_count==A3D_QUEUE) { pthread_mutex_unlock(&a3d_lock); return A3D_NOT_READY; }
@@ -469,7 +514,7 @@ static ABI int32_t a3d_advance(uint32_t port) {
     return 0;
 }
 /* Plays the queued frames; each output waits for its period, so SYNC and ASYNC both pace. */
-static ABI int32_t a3d_push(uint32_t port, uint32_t blocking) {
+MOD_DEF int32_t a3d_push(uint32_t port, uint32_t blocking) {
     (void)blocking;
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (a3d_out<0) {
@@ -489,7 +534,7 @@ static ABI int32_t a3d_push(uint32_t port, uint32_t blocking) {
         ++a3d_frames_played;
     }
 }
-static ABI int32_t a3d_queue_level(uint32_t port, uint32_t *level, uint32_t *available) {
+MOD_DEF int32_t a3d_queue_level(uint32_t port, uint32_t *level, uint32_t *available) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (!level && !available) return A3D_INVALID_PARAMETER;
     pthread_mutex_lock(&a3d_lock);
@@ -499,7 +544,7 @@ static ABI int32_t a3d_queue_level(uint32_t port, uint32_t *level, uint32_t *ava
     if (available) *available=a3d_depth-queued;
     return 0;
 }
-static ABI int32_t a3d_attributes_supported(uint32_t port, uint32_t *ids, uint32_t *count) {
+MOD_DEF int32_t a3d_attributes_supported(uint32_t port, uint32_t *ids, uint32_t *count) {
     static const uint32_t supported[]={A3D_PCM,A3D_POSITION,A3D_GAIN,A3D_RESET_STATE};
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (!count) return A3D_INVALID_PARAMETER;
@@ -507,27 +552,27 @@ static ABI int32_t a3d_attributes_supported(uint32_t port, uint32_t *ids, uint32
     if (ids) memcpy(ids,supported,n*sizeof(*ids));
     *count=n; return 0;
 }
-static ABI int32_t a3d_audio_out_open(uint32_t port, int32_t user, int32_t type, int32_t index, uint32_t length, uint32_t freq, uint32_t param) {
+MOD_DEF int32_t a3d_audio_out_open(uint32_t port, int32_t user, int32_t type, int32_t index, uint32_t length, uint32_t freq, uint32_t param) {
     if (!a3d_port_ok(port)) return A3D_INVALID_PORT;
     if (length!=a3d_granularity) return A3D_INVALID_PARAMETER;
     return audio_open(user,type,index,length,freq,param);
 }
 
 static const RuntimeExport exports[]={
-    {"sceAudio3dInitialize",a3d_init}, {"sceAudio3dTerminate",a3d_term},
-    {"sceAudio3dGetDefaultOpenParameters",a3d_defaults}, {"sceAudio3dPortOpen",a3d_port_open},
-    {"sceAudio3dPortClose",a3d_port_close}, {"sceAudio3dPortAdvance",a3d_advance},
-    {"sceAudio3dPortFlush",a3d_flush}, {"sceAudio3dPortSetAttribute",a3d_port_any},
-    {"sceAudio3dPortGetAttributesSupported",a3d_attributes_supported},
-    {"sceAudio3dPortPush",a3d_push}, {"sceAudio3dPortGetQueueLevel",a3d_queue_level},
-    {"sceAudio3dObjectReserve",a3d_object_reserve}, {"sceAudio3dObjectUnreserve",a3d_object_unreserve},
-    {"sceAudio3dObjectSetAttributes",a3d_object_attributes}, {"sceAudio3dBedWrite",a3d_bed_write},
-    {"sceAudio3dAudioOutOpen",a3d_audio_out_open}, {"sceAudio3dAudioOutOutputs",audio_outputs},
-    {"sceAudioOutInit",audio_init}, {"sceAudioOutOpen",audio_open}, {"sceAudioOutClose",audio_close},
-    {"sceAudioOutOutput",audio_output}, {"sceAudioOutOutputs",audio_outputs},
-    {"sceAudioOutSetVolume",audio_volume}, {"sceAudioOutGetPortState",audio_state},
-    {"sceAudioOutSetMixLevelPadSpk",audio_mix_level_pad},
-    {"sceAudioOutGetLastOutputTime",audio_last_time},
+    {"sceAudio3dInitialize",MOD_ENTRY(a3d_init)}, {"sceAudio3dTerminate",MOD_ENTRY(a3d_term)},
+    {"sceAudio3dGetDefaultOpenParameters",MOD_ENTRY(a3d_defaults)}, {"sceAudio3dPortOpen",MOD_ENTRY(a3d_port_open)},
+    {"sceAudio3dPortClose",MOD_ENTRY(a3d_port_close)}, {"sceAudio3dPortAdvance",MOD_ENTRY(a3d_advance)},
+    {"sceAudio3dPortFlush",MOD_ENTRY(a3d_flush)}, {"sceAudio3dPortSetAttribute",MOD_ENTRY(a3d_port_any)},
+    {"sceAudio3dPortGetAttributesSupported",MOD_ENTRY(a3d_attributes_supported)},
+    {"sceAudio3dPortPush",MOD_ENTRY(a3d_push)}, {"sceAudio3dPortGetQueueLevel",MOD_ENTRY(a3d_queue_level)},
+    {"sceAudio3dObjectReserve",MOD_ENTRY(a3d_object_reserve)}, {"sceAudio3dObjectUnreserve",MOD_ENTRY(a3d_object_unreserve)},
+    {"sceAudio3dObjectSetAttributes",MOD_ENTRY(a3d_object_attributes)}, {"sceAudio3dBedWrite",MOD_ENTRY(a3d_bed_write)},
+    {"sceAudio3dAudioOutOpen",MOD_ENTRY(a3d_audio_out_open)}, {"sceAudio3dAudioOutOutputs",MOD_ENTRY(audio_outputs)},
+    {"sceAudioOutInit",MOD_ENTRY(audio_init)}, {"sceAudioOutOpen",MOD_ENTRY(audio_open)}, {"sceAudioOutClose",MOD_ENTRY(audio_close)},
+    {"sceAudioOutOutput",MOD_ENTRY(audio_output)}, {"sceAudioOutOutputs",MOD_ENTRY(audio_outputs)},
+    {"sceAudioOutSetVolume",MOD_ENTRY(audio_volume)}, {"sceAudioOutGetPortState",MOD_ENTRY(audio_state)},
+    {"sceAudioOutSetMixLevelPadSpk",MOD_ENTRY(audio_mix_level_pad)},
+    {"sceAudioOutGetLastOutputTime",MOD_ENTRY(audio_last_time)},
 };
 uintptr_t runtime_audio_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_audio_report(void) {

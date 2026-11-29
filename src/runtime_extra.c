@@ -12,7 +12,100 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(SANC_NATIVE_EXTRA)
+#include "abi/native_wait.h"
+#include "abi/native_guest_call.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_extra_##n
+void sanc_guest_extra_load_start_module(void);
+void sanc_guest_extra_not_found(void);
+void sanc_guest_extra_posix_fcntl(void);
+void sanc_guest_extra_posix_cancel(void);
+void sanc_guest_extra_http_last_errno(void);
+void sanc_guest_extra_ok_noop(void);
+void sanc_guest_extra_http_network(void);
+void sanc_guest_extra_http_bad_url(void);
+void sanc_guest_extra_dialog_unavailable(void);
+void sanc_guest_extra_dialog_none(void);
+void sanc_guest_extra_net_mac(void);
+void sanc_guest_extra_socket_badf(void);
+void sanc_guest_extra_move_absent(void);
+void sanc_guest_extra_streaming_off(void);
+void sanc_guest_extra_trophy_no_icon(void);
+void sanc_guest_extra_load_exec(void);
+void sanc_guest_extra_voiceqos_create(void);
+void sanc_guest_extra_voiceqos_get_attr(void);
+void sanc_guest_extra_voiceqos_read(void);
+void sanc_guest_extra_privacy_setting(void);
+void sanc_guest_extra_error_dialog_open(void);
+void sanc_guest_extra_error_dialog_status_get(void);
+void sanc_guest_extra_ef_create(void);
+void sanc_guest_extra_ef_delete(void);
+void sanc_guest_extra_ef_set(void);
+void sanc_guest_extra_ef_clear(void);
+void sanc_guest_extra_ef_poll(void);
+void sanc_guest_extra_ef_wait(void);
+void sanc_guest_extra_ef_cancel(void);
+void sanc_guest_extra_is_neo_mode(void);
+void sanc_guest_extra_get_cpumode(void);
+void sanc_guest_extra_thread_id(void);
+void sanc_guest_extra_thread_name(void);
+void sanc_guest_extra_kernel_chmod(void);
+void sanc_guest_extra_kernel_utimes(void);
+void sanc_guest_extra_kernel_getdents(void);
+void sanc_guest_extra_prt_aperture(void);
+void sanc_guest_extra_kernel_nanosleep(void);
+void sanc_guest_extra_local_to_utc(void);
+void sanc_guest_extra_utc_to_local(void);
+void sanc_guest_extra_available_flexible(void);
+void sanc_guest_extra_null_pointer(void);
+void sanc_guest_extra_heap_trace_info(void);
+void sanc_guest_extra_disc_map_query(void);
+void sanc_guest_extra_out2_zero(void);
+void sanc_guest_extra_uuid_create(void);
+void sanc_guest_extra_hmd_initialize(void);
+void sanc_guest_extra_hmd_terminate(void);
+void sanc_guest_extra_hmd_open(void);
+void sanc_guest_extra_hmd_close(void);
+void sanc_guest_extra_hmd_device_info(void);
+void sanc_guest_extra_hmd_by_handle(void);
+void sanc_guest_extra_hmd_garlic_size(void);
+void sanc_guest_extra_hmd_onion_size(void);
+void sanc_guest_extra_hmd_buffer_align(void);
+void sanc_guest_extra_dialog_finished(void);
+void sanc_guest_extra_hmd_dialog_result(void);
+void sanc_guest_extra_camera_attached(void);
+void sanc_guest_extra_camera_not_connected(void);
+void sanc_guest_extra_camera_not_open(void);
+void sanc_guest_extra_no_entitlement(void);
+void sanc_guest_extra_https_ca_list(void);
+void sanc_guest_extra_random_number(void);
+void sanc_guest_extra_posix_rw_init(void);
+void sanc_guest_extra_posix_rw_destroy(void);
+void sanc_guest_extra_posix_rw_rdlock(void);
+void sanc_guest_extra_posix_rw_wrlock(void);
+void sanc_guest_extra_posix_rw_unlock(void);
+void sanc_guest_extra_posix_getschedparam(void);
+void sanc_guest_extra_posix_setschedparam(void);
+void sanc_guest_extra_sched_max(void);
+void sanc_guest_extra_sched_min(void);
+void sanc_guest_extra_mutexattr_setprotocol(void);
+void sanc_guest_extra_socket_none(void);
+void sanc_guest_extra_playgo_eta(void);
+void sanc_guest_extra_playgo_todo(void);
+void sanc_guest_extra_temp_mount2(void);
+void sanc_guest_extra_temp_space(void);
+void sanc_guest_extra_png_memory_size(void);
+void sanc_guest_extra_png_create(void);
+void sanc_guest_extra_png_delete(void);
+void sanc_guest_extra_png_parse(void);
+void sanc_guest_extra_png_decode(void);
+#include "abi/extra_host_names.h"
+#else
 #include <pthread.h>
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
 #include <errno.h>
 #include <time.h>
 #ifdef _WIN32
@@ -33,6 +126,14 @@
 #define E_TIMEDOUT 60
 #define E_CANCELED 85
 
+#ifndef SANC_NATIVE_EXTRA
+#define sanc_wait_lock pthread_mutex_lock
+#define sanc_wait_unlock pthread_mutex_unlock
+#define sanc_wait_broadcast pthread_cond_broadcast
+#define sanc_wait_wait pthread_cond_wait
+#define sanc_wait_timedwait pthread_cond_timedwait
+#endif
+
 /* ---- Event flags ---- */
 #define EF_MAGIC 0x45464c47u
 #define EF_ATTR_MULTI 0x20
@@ -46,8 +147,13 @@ typedef struct EventFlag {
     unsigned waiters;
     uint64_t generation; /* bumped by cancel/delete so waiters can tell */
     int deleted;
+#ifdef SANC_NATIVE_EXTRA
+    SancWaitMutex lock;
+    SancWaitCond cond;
+#else
     pthread_mutex_t lock;
     pthread_cond_t cond;
+#endif
     char name[32];
 } EventFlag;
 static size_t flags_created;
@@ -56,42 +162,46 @@ static EventFlag *flag(void *handle) {
     EventFlag *f=handle;
     return f && f->magic==EF_MAGIC && !f->deleted ? f : NULL;
 }
-static ABI int32_t ef_create(EventFlag **out, const char *name, uint32_t attr, uint64_t init, const void *param) {
+MOD_DEF int32_t ef_create(EventFlag **out, const char *name, uint32_t attr, uint64_t init, const void *param) {
     (void)param;
     if (!out) return ERR(E_INVAL);
     EventFlag *f=calloc(1,sizeof(*f));
     if (!f) return ERR(E_NOMEM);
     f->magic=EF_MAGIC; f->attr=attr; f->bits=init;
+    #ifdef SANC_NATIVE_EXTRA
+    sanc_wait_mutex_init(&f->lock); sanc_wait_cond_init(&f->cond);
+#else
     pthread_mutex_init(&f->lock,NULL); pthread_cond_init(&f->cond,NULL);
+#endif
     if (name) snprintf(f->name,sizeof(f->name),"%s",name);
     *out=f; ++flags_created;
     return 0;
 }
-static ABI int32_t ef_delete(EventFlag *handle) {
+MOD_DEF int32_t ef_delete(EventFlag *handle) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
-    pthread_mutex_lock(&f->lock);
+    sanc_wait_lock(&f->lock);
     f->deleted=1; ++f->generation;
-    pthread_cond_broadcast(&f->cond);
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_broadcast(&f->cond);
+    sanc_wait_unlock(&f->lock);
     /* Freed lazily: a waiter may still hold the lock; the leak is bounded by deletions. */
     return 0;
 }
-static ABI int32_t ef_set(EventFlag *handle, uint64_t bits) {
+MOD_DEF int32_t ef_set(EventFlag *handle, uint64_t bits) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
-    pthread_mutex_lock(&f->lock);
+    sanc_wait_lock(&f->lock);
     f->bits|=bits;
-    pthread_cond_broadcast(&f->cond);
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_broadcast(&f->cond);
+    sanc_wait_unlock(&f->lock);
     return 0;
 }
-static ABI int32_t ef_clear(EventFlag *handle, uint64_t bits) {
+MOD_DEF int32_t ef_clear(EventFlag *handle, uint64_t bits) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
-    pthread_mutex_lock(&f->lock);
+    sanc_wait_lock(&f->lock);
     f->bits&=bits; /* PS4 contract: the argument is the mask of bits to keep */
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_unlock(&f->lock);
     return 0;
 }
 static int ef_match(EventFlag *f, uint64_t bits, uint32_t mode) {
@@ -106,27 +216,32 @@ static int ef_valid_mode(uint32_t mode) {
     uint32_t wait=mode & 3, clear=mode & 0x30;
     return (wait==EF_WAIT_AND || wait==EF_WAIT_OR) && clear!=0x30 && !(mode & ~0x33u);
 }
-static ABI int32_t ef_poll(EventFlag *handle, uint64_t bits, uint32_t mode, uint64_t *result) {
+MOD_DEF int32_t ef_poll(EventFlag *handle, uint64_t bits, uint32_t mode, uint64_t *result) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
     if (!bits || !ef_valid_mode(mode)) return ERR(E_INVAL);
-    pthread_mutex_lock(&f->lock);
+    sanc_wait_lock(&f->lock);
     int32_t r=0;
     if (!(f->attr & EF_ATTR_MULTI) && f->waiters) r=ERR(1); /* EPERM: single-waiter flag in use */
     else if (ef_match(f,bits,mode)) ef_consume(f,bits,mode,result);
     else { if (result) *result=f->bits; r=ERR(E_BUSY); }
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_unlock(&f->lock);
     return r;
 }
-static ABI int32_t ef_wait(EventFlag *handle, uint64_t bits, uint32_t mode, uint64_t *result, uint32_t *timeout_us) {
+MOD_DEF int32_t ef_wait(EventFlag *handle, uint64_t bits, uint32_t mode, uint64_t *result, uint32_t *timeout_us) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
     if (!bits || !ef_valid_mode(mode)) return ERR(E_INVAL);
-    pthread_mutex_lock(&f->lock);
-    if (!(f->attr & EF_ATTR_MULTI) && f->waiters) { pthread_mutex_unlock(&f->lock); return ERR(1); }
+    sanc_wait_lock(&f->lock);
+    if (!(f->attr & EF_ATTR_MULTI) && f->waiters) { sanc_wait_unlock(&f->lock); return ERR(1); }
     struct timespec deadline;
     if (timeout_us) {
+#ifdef SANC_NATIVE_EXTRA
+        uint64_t now=sanc_wait_now_ns();
+        deadline.tv_sec=(time_t)(now/1000000000u); deadline.tv_nsec=(long)(now%1000000000u);
+#else
         clock_gettime(CLOCK_REALTIME,&deadline);
+#endif
         uint64_t ns=(uint64_t)deadline.tv_nsec+(uint64_t)*timeout_us*1000u;
         deadline.tv_sec+=(time_t)(ns/1000000000u); deadline.tv_nsec=(long)(ns%1000000000u);
     }
@@ -136,92 +251,101 @@ static ABI int32_t ef_wait(EventFlag *handle, uint64_t bits, uint32_t mode, uint
     while (!ef_match(f,bits,mode)) {
         if (f->generation!=generation) { r=f->deleted ? ERR(E_SRCH) : ERR(E_CANCELED); break; }
         if (timeout_us) {
-            if (pthread_cond_timedwait(&f->cond,&f->lock,&deadline)==ETIMEDOUT && !ef_match(f,bits,mode)) {
+            if (sanc_wait_timedwait(&f->cond,&f->lock,&deadline)==ETIMEDOUT && !ef_match(f,bits,mode)) {
                 r=ERR(E_TIMEDOUT); *timeout_us=0; break;
             }
-        } else pthread_cond_wait(&f->cond,&f->lock);
+        } else sanc_wait_wait(&f->cond,&f->lock);
     }
     --f->waiters;
     if (!r) ef_consume(f,bits,mode,result);
     else if (result) *result=f->bits;
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_unlock(&f->lock);
     return r;
 }
-static ABI int32_t ef_cancel(EventFlag *handle, uint64_t bits, int32_t *waiters) {
+MOD_DEF int32_t ef_cancel(EventFlag *handle, uint64_t bits, int32_t *waiters) {
     EventFlag *f=flag(handle);
     if (!f) return ERR(E_SRCH);
-    pthread_mutex_lock(&f->lock);
+    sanc_wait_lock(&f->lock);
     if (waiters) *waiters=(int32_t)f->waiters;
     f->bits=bits; ++f->generation;
-    pthread_cond_broadcast(&f->cond);
-    pthread_mutex_unlock(&f->lock);
+    sanc_wait_broadcast(&f->cond);
+    sanc_wait_unlock(&f->lock);
     return 0;
 }
 
 /* ---- Small kernel and libc queries ---- */
 /* Base PS4, or PS4 Pro with SANCTUARY_NEO=1 (games then pick their Pro render path and resolution). */
-static ABI int32_t is_neo_mode(void) {
+MOD_DEF int32_t is_neo_mode(void) {
     static int neo=-1;
     if (neo<0) { const char *v=getenv("SANCTUARY_NEO"); neo=v && *v=='1'; if (neo) puts("Runtime: reporting a PS4 Pro (Neo mode)"); }
     return neo;
 }
-static ABI int32_t get_cpumode(void) { return 0; }        /* SCE_KERNEL_CPUMODE_6CPU */
-static ABI int32_t thread_id(void) {
+MOD_DEF int32_t get_cpumode(void) { return 0; }        /* SCE_KERNEL_CPUMODE_6CPU */
+MOD_DEF int32_t thread_id(void) {
 #ifdef _WIN32
     return (int32_t)GetCurrentThreadId();
 #else
     return (int32_t)syscall(SYS_gettid);
 #endif
 }
-static ABI int32_t thread_name(void *thread, char *name) {
+MOD_DEF int32_t thread_name(void *thread, char *name) {
     if (!name) return ERR(E_INVAL);
     const char *n=runtime_thread_name(thread);
     if (!n) return ERR(E_SRCH);
     snprintf(name,32,"%s",n);
     return 0;
 }
-static ABI int32_t ok_noop(void) { return 0; }
-static ABI void *null_pointer(void) { return NULL; }
-static ABI int32_t not_found(void) { return ERR(E_SRCH); }
+MOD_DEF int32_t ok_noop(void) { return 0; }
+MOD_DEF void *null_pointer(void) { return NULL; }
+MOD_DEF int32_t not_found(void) { return ERR(E_SRCH); }
 /* f(id, int *out): *out = 0 (e.g. Remote Play connection status DISCONNECT). */
-static ABI int32_t out2_zero(int32_t id, int32_t *out) { (void)id; if (out) *out=0; return 0; }
+MOD_DEF int32_t out2_zero(int32_t id, int32_t *out) { (void)id; if (out) *out=0; return 0; }
 /* libc's _malloc_init_lv2 ignores the result and writes through both pointers (WipEout's
  * libc), so they must point at real storage. Layout as shadPS4's HeapInfoInfo. */
 typedef struct { uint64_t size; uint32_t flag, get_segment_info; uint64_t *id_mask, *mstate_table; } HeapTraceInfo;
 static uint64_t heap_id_mask, heap_mstate_table[64];
 /* libSceDiscMap Func_7C980FFB0AA27E7A (Fios2 asks where a byte range lives): everything is
  * installed, no flags, as in shadPS4. */
-static ABI int32_t disc_map_query(const char *path, int64_t offset, int64_t bytes, int32_t *flags, int32_t *a, int32_t *b) {
+MOD_DEF int32_t disc_map_query(const char *path, int64_t offset, int64_t bytes, int32_t *flags, int32_t *a, int32_t *b) {
     (void)path; (void)offset; (void)bytes;
     if (flags) *flags=0;
     if (a) *a=0;
     if (b) *b=0;
     return 0;
 }
-static ABI int32_t heap_trace_info(HeapTraceInfo *info) {
+MOD_DEF int32_t heap_trace_info(HeapTraceInfo *info) {
     if (!info) return ERR(E_INVAL);
     info->get_segment_info = 0;
     info->id_mask = &heap_id_mask;
     info->mstate_table = heap_mstate_table;
     return 0;
 }
-static ABI int32_t kernel_chmod(const char *path, uint16_t mode) { (void)path; (void)mode; return 0; }
-static ABI int32_t kernel_utimes(const char *path, const void *times) { (void)path; (void)times; return 0; }
-static ABI int32_t kernel_getdents(int fd, char *buffer, uint64_t size) {
+MOD_DEF int32_t kernel_chmod(const char *path, uint16_t mode) { (void)path; (void)mode; return 0; }
+MOD_DEF int32_t kernel_utimes(const char *path, const void *times) { (void)path; (void)times; return 0; }
+MOD_DEF int32_t kernel_getdents(int fd, char *buffer, uint64_t size) {
     int64_t r=runtime_file_getdents(fd,buffer,size,NULL);
     return r<0 ? ERR(runtime_guest_errno((int)-r)) : (int32_t)r;
 }
-static ABI int32_t prt_aperture(int index, void **address, uint64_t *size) {
+MOD_DEF int32_t prt_aperture(int index, void **address, uint64_t *size) {
     if (index<0 || index>2 || !address || !size) return ERR(E_INVAL);
     *address=NULL; *size=0;
     return 0;
 }
-static ABI int32_t kernel_nanosleep(const struct timespec *request, struct timespec *remain) {
+#ifdef SANC_NATIVE_EXTRA
+typedef struct { int64_t tv_sec, tv_nsec; } ExtraGuestTimespec;
+#else
+typedef struct timespec ExtraGuestTimespec;
+#endif
+MOD_DEF int32_t kernel_nanosleep(const ExtraGuestTimespec *request, ExtraGuestTimespec *remain) {
     if (!request) return ERR(E_INVAL);
+#ifdef SANC_NATIVE_EXTRA
+    if (request->tv_sec<0 || request->tv_nsec<0 || request->tv_nsec>=1000000000 ||
+        (uint64_t)request->tv_sec>(UINT64_MAX-(uint64_t)request->tv_nsec)/1000000000u) return ERR(E_INVAL);
+#endif
 #ifdef _WIN32
     compat_sleep_ns((uint64_t)request->tv_sec*1000000000u+(uint64_t)request->tv_nsec);
 #else
-    struct timespec pending=*request;
+    struct timespec pending={(time_t)request->tv_sec,(long)request->tv_nsec};
     while (nanosleep(&pending,&pending)) if (errno!=EINTR) break;
 #endif
     if (remain) remain->tv_sec=remain->tv_nsec=0;
@@ -240,7 +364,7 @@ static int32_t host_offset_seconds(time_t t, int *dst) {
     utc.tm_isdst=local.tm_isdst;
     return (int32_t)difftime(mktime(&local),mktime(&utc));
 }
-static ABI int32_t local_to_utc(int64_t local, uint64_t unused, int64_t *utc, GuestTimezone *tz, int32_t *dst) {
+MOD_DEF int32_t local_to_utc(int64_t local, uint64_t unused, int64_t *utc, GuestTimezone *tz, int32_t *dst) {
     (void)unused;
     if (!utc) return ERR(E_INVAL);
     int d=0; int32_t off=host_offset_seconds((time_t)local,&d);
@@ -249,7 +373,7 @@ static ABI int32_t local_to_utc(int64_t local, uint64_t unused, int64_t *utc, Gu
     if (dst) *dst=d ? 3600 : 0;
     return 0;
 }
-static ABI int32_t utc_to_local(int64_t utc, int64_t *local, GuestTimezone *tz, int32_t *dst) {
+MOD_DEF int32_t utc_to_local(int64_t utc, int64_t *local, GuestTimezone *tz, int32_t *dst) {
     if (!local) return ERR(E_INVAL);
     int d=0; int32_t off=host_offset_seconds((time_t)utc,&d);
     *local=utc+off;
@@ -257,12 +381,12 @@ static ABI int32_t utc_to_local(int64_t utc, int64_t *local, GuestTimezone *tz, 
     if (dst) *dst=d ? 3600 : 0;
     return 0;
 }
-static ABI uint64_t available_flexible(uint64_t *out) {
+MOD_DEF uint64_t available_flexible(uint64_t *out) {
     if (!out) return (uint64_t)ERR(E_INVAL);
     *out=runtime_memory_flexible_available();
     return 0;
 }
-static ABI int32_t random_number(void *buffer, uint64_t size) {
+MOD_DEF int32_t random_number(void *buffer, uint64_t size) {
     if (!buffer || size>64) return (int32_t)0x817C0016; /* SCE_RANDOM_ERROR_INVALID */
     unsigned char *p=buffer;
     for (uint64_t i=0;i<size;++i) {
@@ -282,31 +406,31 @@ static ABI int32_t random_number(void *buffer, uint64_t size) {
 #define HMD_HANDLE 0xf000000 /* positive, distinct from other VrTracker devices */
 static int hmd_initialized;
 static int32_t hmd_handle, hmd_user=-1;
-static ABI int32_t hmd_initialize(const void *param) {
+MOD_DEF int32_t hmd_initialize(const void *param) {
     if (!param) return HMD_PARAMETER_NULL;
     hmd_initialized=1;
     return 0;
 }
-static ABI int32_t hmd_terminate(void) {
+MOD_DEF int32_t hmd_terminate(void) {
     if (!hmd_initialized) return HMD_NOT_INITIALIZED;
     hmd_initialized=0;
     return 0;
 }
-static ABI int32_t hmd_open(int32_t user, int32_t type, int32_t index, const void *param) {
+MOD_DEF int32_t hmd_open(int32_t user, int32_t type, int32_t index, const void *param) {
     (void)type; (void)index; (void)param;
     if (!hmd_initialized) return HMD_NOT_INITIALIZED;
     if (hmd_handle) return HMD_ALREADY_OPENED;
     hmd_user=user;
     return hmd_handle=HMD_HANDLE;
 }
-static ABI int32_t hmd_close(int32_t handle) {
+MOD_DEF int32_t hmd_close(int32_t handle) {
     if (!hmd_initialized) return HMD_NOT_INITIALIZED;
     if (handle!=hmd_handle) return HMD_HANDLE_INVALID;
     hmd_handle=0; hmd_user=-1;
     return 0;
 }
 /* OrbisHmdDeviceInformation (32 bytes): status NOT_DETECTED (2), user id. */
-static ABI int32_t hmd_device_info(uint32_t *info) {
+MOD_DEF int32_t hmd_device_info(uint32_t *info) {
     if (!info) return HMD_PARAMETER_NULL;
     if (!hmd_initialized) return HMD_NOT_INITIALIZED;
     memset(info,0,32);
@@ -314,32 +438,32 @@ static ABI int32_t hmd_device_info(uint32_t *info) {
     return 0;
 }
 /* SDK 4.50+ libraries report a missing headset as an invalid handle. */
-static ABI int32_t hmd_by_handle(void) { return HMD_HANDLE_INVALID; }
-static ABI int32_t hmd_garlic_size(void) { return 0x100000; }
-static ABI int32_t hmd_onion_size(void) { return 0x810; }
-static ABI int32_t hmd_buffer_align(void) { return 0x100; }
+MOD_DEF int32_t hmd_by_handle(void) { return HMD_HANDLE_INVALID; }
+MOD_DEF int32_t hmd_garlic_size(void) { return 0x100000; }
+MOD_DEF int32_t hmd_onion_size(void) { return 0x810; }
+MOD_DEF int32_t hmd_buffer_align(void) { return 0x100; }
 /* Setup dialog: finishes at once, as if the player pressed Circle (USER_CANCELED). */
-static ABI int32_t dialog_finished(void) { return 3; }
-static ABI int32_t hmd_dialog_result(int32_t *result) { if (result) *result=1; return 0; }
+MOD_DEF int32_t dialog_finished(void) { return 3; }
+MOD_DEF int32_t hmd_dialog_result(int32_t *result) { if (result) *result=1; return 0; }
 
 /* sceHttpsGetCaList: an empty certificate list (OrbisSslCaList {certs, certsNum}). */
 typedef struct { void *certs; int32_t count; } CaList;
-static ABI int32_t https_ca_list(int32_t context, CaList *list) {
+MOD_DEF int32_t https_ca_list(int32_t context, CaList *list) {
     (void)context;
     if (!list) return (int32_t)0x804311FE; /* SCE_HTTP_ERROR_INVALID_VALUE */
     list->certs=NULL; list->count=0;
     return 0;
 }
 
-static ABI int32_t no_entitlement(void) { return (int32_t)0x80D90007; } /* APP_CONTENT DRM_NO_ENTITLEMENT */
+MOD_DEF int32_t no_entitlement(void) { return (int32_t)0x80D90007; } /* APP_CONTENT DRM_NO_ENTITLEMENT */
 
 /* ---- PlayStation Camera: none attached; nothing can be opened ---- */
-static ABI int32_t camera_attached(int32_t index) { return index ? (int32_t)0x802E0000 : 0; }
-static ABI int32_t camera_not_connected(void) { return (int32_t)0x802E0010; }
-static ABI int32_t camera_not_open(void) { return (int32_t)0x802E0004; }
+MOD_DEF int32_t camera_attached(int32_t index) { return index ? (int32_t)0x802E0000 : 0; }
+MOD_DEF int32_t camera_not_connected(void) { return (int32_t)0x802E0010; }
+MOD_DEF int32_t camera_not_open(void) { return (int32_t)0x802E0004; }
 
 /* sceKernelUuidCreate: 16 random bytes, version 4. */
-static ABI int32_t uuid_create(unsigned char *uuid) {
+MOD_DEF int32_t uuid_create(unsigned char *uuid) {
     if (!uuid) return ERR(E_INVAL);
     random_number(uuid,16);
     uuid[6]=(unsigned char)((uuid[6]&0x0f)|0x40);
@@ -348,49 +472,60 @@ static ABI int32_t uuid_create(unsigned char *uuid) {
 }
 
 /* ---- POSIX rwlocks and scheduling (errno results, not SCE codes) ---- */
+#ifndef SANC_NATIVE_EXTRA
 typedef int32_t (ABI *RwInit)(void **, void *const *, const char *);
 typedef int32_t (ABI *RwOne)(void **);
+#endif
 static int32_t posix_code(int32_t r) { return r ? (int32_t)((uint32_t)r & 0xffff) : 0; }
-static ABI int32_t posix_rw_init(void **rw, void *const *attr) {
+MOD_DEF int32_t posix_rw_init(void **rw, void *const *attr) {
+#ifdef SANC_NATIVE_EXTRA
+    return posix_code((int32_t)sanc_guest_call3(runtime_rwlock_resolve("6ULAa0fq4jA#libkernel"),(uintptr_t)rw,(uintptr_t)attr,0));
+#else
     return posix_code(((RwInit)runtime_rwlock_resolve("6ULAa0fq4jA#libkernel"))(rw,attr,NULL));
+#endif
 }
-#define POSIX_RW(name,nid) static ABI int32_t posix_rw_##name(void **rw) { \
+#ifdef SANC_NATIVE_EXTRA
+#define POSIX_RW(name,nid) MOD_DEF int32_t posix_rw_##name(void **rw) { \
+    return posix_code((int32_t)sanc_guest_call3(runtime_rwlock_resolve(nid),(uintptr_t)rw,0,0)); }
+#else
+#define POSIX_RW(name,nid) MOD_DEF int32_t posix_rw_##name(void **rw) { \
     return posix_code(((RwOne)runtime_rwlock_resolve(nid))(rw)); }
+#endif
 POSIX_RW(destroy,"BB+kb08Tl9A#libkernel")
 POSIX_RW(rdlock,"Ox9i0c7L5w0#libkernel")
 POSIX_RW(wrlock,"mqdNorrB+gI#libkernel")
 POSIX_RW(unlock,"+L98PIbGttk#libkernel")
 typedef struct { int32_t priority; } GuestSchedParam;
-static ABI int32_t posix_getschedparam(void *thread, int32_t *policy, GuestSchedParam *param) {
+MOD_DEF int32_t posix_getschedparam(void *thread, int32_t *policy, GuestSchedParam *param) {
     (void)thread;
     if (policy) *policy=1; /* SCHED_FIFO, as the PS4 default */
     if (param) param->priority=700;
     return 0;
 }
-static ABI int32_t posix_setschedparam(void *thread, int32_t policy, const GuestSchedParam *param) {
+MOD_DEF int32_t posix_setschedparam(void *thread, int32_t policy, const GuestSchedParam *param) {
     (void)thread; (void)policy; (void)param; return 0; /* host scheduler decides */
 }
-static ABI int32_t sched_max(int32_t policy) { (void)policy; return 767; }
-static ABI int32_t sched_min(int32_t policy) { (void)policy; return 256; }
-static ABI int32_t mutexattr_setprotocol(void *attr, int32_t protocol) { (void)attr; (void)protocol; return 0; }
+MOD_DEF int32_t sched_max(int32_t policy) { (void)policy; return 767; }
+MOD_DEF int32_t sched_min(int32_t policy) { (void)policy; return 256; }
+MOD_DEF int32_t mutexattr_setprotocol(void *attr, int32_t protocol) { (void)attr; (void)protocol; return 0; }
 
 /* ---- Sockets: network cable unplugged ---- */
-static ABI int32_t socket_none(void) { *runtime_errno()=E_NETDOWN; return -1; }
-static ABI int32_t socket_badf(void) { *runtime_errno()=E_BADF; return -1; }
+MOD_DEF int32_t socket_none(void) { *runtime_errno()=E_NETDOWN; return -1; }
+MOD_DEF int32_t socket_badf(void) { *runtime_errno()=E_BADF; return -1; }
 
 /* ---- Coredump, PlayGo, AppContent ---- */
-static ABI int32_t playgo_eta(int32_t handle, const uint16_t *chunks, uint32_t count, int64_t *eta) {
+MOD_DEF int32_t playgo_eta(int32_t handle, const uint16_t *chunks, uint32_t count, int64_t *eta) {
     (void)handle; (void)chunks; (void)count;
     if (!eta) return (int32_t)0x80B2000A;
     *eta=0; return 0;
 }
-static ABI int32_t playgo_todo(int32_t handle, void *list, uint32_t count, uint32_t *entries) {
+MOD_DEF int32_t playgo_todo(int32_t handle, void *list, uint32_t count, uint32_t *entries) {
     (void)handle; (void)list; (void)count;
     if (!entries) return (int32_t)0x80B2000A;
     *entries=0; return 0; /* whole package installed */
 }
 typedef struct { char data[16]; } MountPoint;
-static ABI int32_t temp_mount2(uint32_t option, MountPoint *mount) {
+MOD_DEF int32_t temp_mount2(uint32_t option, MountPoint *mount) {
     (void)option;
     if (!mount) return (int32_t)0x80D90002; /* SCE_APP_CONTENT_ERROR_PARAMETER */
     char host[1024];
@@ -402,7 +537,7 @@ static ABI int32_t temp_mount2(uint32_t option, MountPoint *mount) {
     printf("Runtime: temporary data mounted at /temp0 -> %s\n",host);
     return 0;
 }
-static ABI int32_t temp_space(const MountPoint *mount, uint64_t *kb) {
+MOD_DEF int32_t temp_space(const MountPoint *mount, uint64_t *kb) {
     if (!mount || !kb) return (int32_t)0x80D90002;
     *kb=1048576; return 0;
 }
@@ -441,12 +576,12 @@ static int32_t png_header(const unsigned char *png, uint32_t size, PngInfo *info
     }
     return 0;
 }
-static ABI int32_t png_memory_size(const PngCreateParam *param) {
+MOD_DEF int32_t png_memory_size(const PngCreateParam *param) {
     if (!param || param->attribute>1) return PNG_INVALID_PARAM;
     if (param->max_width-1>1000000) return PNG_INVALID_SIZE;
     return (int32_t)sizeof(PngState);
 }
-static ABI int32_t png_create(const PngCreateParam *param, void *memory, uint32_t size, void **handle) {
+MOD_DEF int32_t png_create(const PngCreateParam *param, void *memory, uint32_t size, void **handle) {
     int32_t need=png_memory_size(param);
     if (need<0) return need;
     if (!memory || !handle) return PNG_INVALID_ADDR;
@@ -457,15 +592,15 @@ static ABI int32_t png_create(const PngCreateParam *param, void *memory, uint32_
     *handle=state;
     return 0;
 }
-static ABI int32_t png_delete(PngState *handle) {
+MOD_DEF int32_t png_delete(PngState *handle) {
     if (!handle || handle->magic!=PNG_MAGIC) return PNG_INVALID_HANDLE;
     handle->magic=0; return 0;
 }
-static ABI int32_t png_parse(const PngParseParam *param, PngInfo *info) {
+MOD_DEF int32_t png_parse(const PngParseParam *param, PngInfo *info) {
     if (!param || !info) return PNG_INVALID_PARAM;
     return png_header(param->png,param->size,info);
 }
-static ABI int32_t png_decode(PngState *handle, const PngDecodeParam *param, PngInfo *info) {
+MOD_DEF int32_t png_decode(PngState *handle, const PngDecodeParam *param, PngInfo *info) {
     if (!handle || handle->magic!=PNG_MAGIC) return PNG_INVALID_HANDLE;
     if (!param) return PNG_INVALID_PARAM;
     if (!param->png || !param->image) return PNG_INVALID_ADDR;
@@ -491,7 +626,7 @@ static ABI int32_t png_decode(PngState *handle, const PngDecodeParam *param, Png
 }
 
 /* ---- Console features with no PC counterpart: accepted and ignored ---- */
-static ABI int32_t privacy_setting(int32_t type, int32_t *value) {
+MOD_DEF int32_t privacy_setting(int32_t type, int32_t *value) {
     (void)type;
     if (!value) return (int32_t)0x80A10003; /* SCE_SYSTEM_SERVICE_ERROR_PARAMETER */
     *value=0; return 0;
@@ -499,73 +634,82 @@ static ABI int32_t privacy_setting(int32_t type, int32_t *value) {
 
 /* ---- Error dialog: logs the code the game wanted to show and finishes at once ---- */
 static int32_t error_dialog_status=1; /* 1 INITIALIZED, 2 RUNNING, 3 FINISHED */
-static ABI int32_t error_dialog_open(const int32_t *param) {
+MOD_DEF int32_t error_dialog_open(const int32_t *param) {
     if (!param) return (int32_t)0x80ED0003; /* SCE_ERROR_DIALOG_ERROR_PARAM_INVALID */
     printf("Runtime: error dialog requested for code 0x%08x (closed immediately)\n",(unsigned)param[1]);
     fflush(stdout);
     error_dialog_status=3;
     return 0;
 }
-static ABI int32_t error_dialog_status_get(void) { return error_dialog_status; }
+MOD_DEF int32_t error_dialog_status_get(void) { return error_dialog_status; }
 
 /* ---- VoiceQoS (voice chat transport): endpoints exist, no packets ever arrive ---- */
 static int32_t voice_next=1;
-static ABI int32_t voiceqos_create(int32_t *out) {
+MOD_DEF int32_t voiceqos_create(int32_t *out) {
     if (!out) return (int32_t)0x80A30002; /* SCE_VOICE_QOS_ERROR_INVALID_ARGUMENT */
+#if defined(SANC_NATIVE_EXTRA) && defined(_WIN32)
+    *out=(int32_t)InterlockedIncrement((volatile LONG *)&voice_next);
+#else
     *out=__atomic_add_fetch(&voice_next,1,__ATOMIC_RELAXED);
+#endif
     return 0;
 }
-static ABI int32_t voiceqos_get_attr(int32_t id, int32_t attr, void *value, int32_t size) {
+MOD_DEF int32_t voiceqos_get_attr(int32_t id, int32_t attr, void *value, int32_t size) {
     (void)id; (void)attr;
     if (value && size>0) memset(value,0,(size_t)size);
     return 0;
 }
-static ABI int32_t voiceqos_read(int32_t connection, void *data, uint32_t *size) {
+MOD_DEF int32_t voiceqos_read(int32_t connection, void *data, uint32_t *size) {
     (void)connection; (void)data;
     if (size) *size=0;
     return 0;
 }
 
 /* ---- Dynamic modules: everything the game needs is linked up front ---- */
-static ABI int32_t load_start_module(const char *path, uint64_t argc, const void *argv, uint32_t flags,
+MOD_DEF int32_t load_start_module(const char *path, uint64_t argc, const void *argv, uint32_t flags,
                                      const void *option, int32_t *result) {
     (void)argc; (void)argv; (void)flags; (void)option;
     printf("Runtime: sceKernelLoadStartModule(%s) -> not available\n",path ? path : "(null)");
     if (result) *result=0;
     return ERR(2); /* ENOENT */
 }
-static ABI int32_t posix_fcntl(int32_t fd, int32_t cmd, int64_t arg) {
+MOD_DEF int32_t posix_fcntl(int32_t fd, int32_t cmd, int64_t arg) {
     (void)fd; (void)arg;
     return cmd==1 || cmd==3 ? 0 : 0; /* F_GETFD/F_GETFL: no flags; set commands accepted */
 }
-static ABI int32_t posix_cancel(void *thread) { (void)thread; return E_SRCH; }
+MOD_DEF int32_t posix_cancel(void *thread) { (void)thread; return E_SRCH; }
 
 /* ---- HTTP extras: the network is unplugged ---- */
-static ABI int32_t http_last_errno(int32_t request, int32_t *error) {
+MOD_DEF int32_t http_last_errno(int32_t request, int32_t *error) {
     (void)request;
     if (!error) return (int32_t)0x80431077;
     *error=65; /* EHOSTUNREACH */
     return 0;
 }
-static ABI int32_t http_network(void) { return (int32_t)0x80431063; } /* SCE_HTTP_ERROR_NETWORK */
-static ABI int32_t http_bad_url(void) { return (int32_t)0x80431061; } /* SCE_HTTP_ERROR_INVALID_URL */
+MOD_DEF int32_t http_network(void) { return (int32_t)0x80431063; } /* SCE_HTTP_ERROR_NETWORK */
+MOD_DEF int32_t http_bad_url(void) { return (int32_t)0x80431061; } /* SCE_HTTP_ERROR_INVALID_URL */
 
 /* ---- Dialogs the offline console never shows: opening fails, status stays idle ---- */
-static ABI int32_t dialog_unavailable(void) { return (int32_t)0x80B80001; } /* COMMON_DIALOG not available */
-static ABI int32_t dialog_none(void) { return 0; }                           /* status NONE */
+MOD_DEF int32_t dialog_unavailable(void) { return (int32_t)0x80B80001; } /* COMMON_DIALOG not available */
+MOD_DEF int32_t dialog_none(void) { return 0; }                           /* status NONE */
 
 /* ---- Misc devices ---- */
-static ABI int32_t net_mac(uint8_t *mac, int32_t flags) {
+MOD_DEF int32_t net_mac(uint8_t *mac, int32_t flags) {
     (void)flags;
     if (!mac) return (int32_t)0x80410116;
     static const uint8_t fixed[6]={0x02,0x00,0x4d,0x45,0x44,0x49}; /* locally administered */
     memcpy(mac,fixed,6);
     return 0;
 }
-static ABI int32_t move_absent(void) { return (int32_t)0x80EE0002; }  /* SCE_MOVE_ERROR_NOT_INIT */
-static ABI int32_t streaming_off(void) { return (int32_t)0x804E0002; } /* not streaming */
-static ABI int32_t trophy_no_icon(void) { return (int32_t)0x80551616; } /* SCE_NP_TROPHY_ERROR_ICON_FILE_NOT_FOUND */
-static ABI __attribute__((noreturn)) void load_exec(const char *path, const void *argv) {
+MOD_DEF int32_t move_absent(void) { return (int32_t)0x80EE0002; }  /* SCE_MOVE_ERROR_NOT_INIT */
+MOD_DEF int32_t streaming_off(void) { return (int32_t)0x804E0002; } /* not streaming */
+MOD_DEF int32_t trophy_no_icon(void) { return (int32_t)0x80551616; } /* SCE_NP_TROPHY_ERROR_ICON_FILE_NOT_FOUND */
+#if defined(SANC_NATIVE_EXTRA) && defined(_MSC_VER) && !defined(__clang__)
+__declspec(noreturn)
+#else
+__attribute__((noreturn))
+#endif
+MOD_DEF void load_exec(const char *path, const void *argv) {
     (void)argv;
     printf("Runtime: game asked to launch %s; exiting\n",path ? path : "(null)");
     fflush(NULL);
@@ -573,129 +717,129 @@ static ABI __attribute__((noreturn)) void load_exec(const char *path, const void
 }
 
 static const RuntimeExport exports[]={
-    {"sceKernelLoadStartModule",load_start_module}, {"sceKernelDlsym",not_found},
-    {"fcntl",posix_fcntl}, {"pthread_cancel",posix_cancel},
-    {"sceHttpGetLastErrno",http_last_errno}, {"sceHttpAbortRequest",ok_noop},
-    {"sceHttpGetAllResponseHeaders",http_network}, {"sceHttpGetMemoryPoolStats",http_network},
-    {"sceHttpUriParse",http_bad_url}, {"sceHttpUriBuild",http_bad_url}, {"sceHttpUriEscape",http_bad_url},
-    {"sceWebBrowserDialogOpen",dialog_unavailable}, {"sceWebBrowserDialogOpenForPredeterminedContent",dialog_unavailable},
-    {"sceWebBrowserDialogUpdateStatus",dialog_none}, {"sceWebBrowserDialogGetResult",dialog_unavailable},
-    {"sceWebBrowserDialogClose",ok_noop}, {"sceWebBrowserDialogResetCookie",ok_noop},
-    {"sceGameCustomDataDialogOpenA",dialog_unavailable}, {"sceGameCustomDataDialogUpdateStatus",dialog_none},
-    {"sceGameCustomDataDialogGetResultA",dialog_unavailable},
-    {"sceInvitationDialogOpenA",dialog_unavailable}, {"sceInvitationDialogUpdateStatus",dialog_none},
-    {"sceInvitationDialogGetResultA",dialog_unavailable},
-    {"sceSigninDialogOpen",dialog_unavailable}, {"sceSigninDialogUpdateStatus",dialog_none},
-    {"sceSigninDialogGetResult",dialog_unavailable},
-    {"sceNpSnsFacebookDialogOpen",dialog_unavailable}, {"sceNpSnsFacebookDialogUpdateStatus",dialog_none},
-    {"sceNpSnsFacebookDialogGetResult",dialog_unavailable},
-    {"sceNpProfileDialogOpenA",dialog_unavailable}, {"sceNpCommerceDialogGetResult",dialog_unavailable},
-    {"sceImeDialogGetPanelSizeExtended",dialog_unavailable},
-    {"sceNetGetMacAddress",net_mac}, {"sceNetGetSockInfo",socket_badf},
-    {"sceMoveGetDeviceInfo",move_absent}, {"sceMoveSetVibration",move_absent},
-    {"sceGameLiveStreamingGetCurrentStatus2",streaming_off}, {"sceGameLiveStreamingGetProgramInfo",streaming_off},
-    {"sceNpTrophyShowTrophyList",ok_noop}, {"sceNpTrophyCaptureScreenshot",ok_noop},
-    {"sceNpTrophyGetGameIcon",trophy_no_icon}, {"sceNpTrophyGetGroupIcon",trophy_no_icon},
-    {"sceNpTrophyGetTrophyIcon",trophy_no_icon}, {"sceNpTrophyGetGroupInfo",trophy_no_icon},
-    {"sceSystemServiceLoadExec",load_exec},
-    {"sceVoiceQoSInit",ok_noop}, {"sceVoiceQoSEnd",ok_noop},
-    {"sceVoiceQoSCreateLocalEndpoint",voiceqos_create}, {"sceVoiceQoSDeleteLocalEndpoint",ok_noop},
-    {"sceVoiceQoSCreateRemoteEndpoint",voiceqos_create}, {"sceVoiceQoSDeleteRemoteEndpoint",ok_noop},
-    {"sceVoiceQoSConnect",voiceqos_create}, {"sceVoiceQoSDisconnect",ok_noop},
-    {"sceVoiceQoSGetLocalEndpointAttribute",voiceqos_get_attr}, {"sceVoiceQoSSetLocalEndpointAttribute",ok_noop},
-    {"sceVoiceQoSReadPacket",voiceqos_read}, {"sceVoiceQoSWritePacket",ok_noop},
-    {"sceScreenShotEnable",ok_noop}, {"sceScreenShotDisable",ok_noop},
-    {"sceSharePlayInitialize",ok_noop}, {"sceSharePlaySetProhibition",ok_noop}, {"sceSharePlayTerminate",ok_noop},
-    {"sceGameLiveStreamingInitialize",ok_noop}, {"sceGameLiveStreamingTerminate",ok_noop},
-    {"sceGameLiveStreamingEnableLiveStreaming",ok_noop},
-    {"sceNetCtlTerm",ok_noop}, {"sceNpCommerceShowPsStoreIcon",ok_noop}, {"sceNpCommerceHidePsStoreIcon",ok_noop},
-    {"sceSystemServiceGetPlatformPrivacySetting",privacy_setting},
-    {"sceContentExportInit",ok_noop}, {"sceContentExportTerm",ok_noop},
-    {"sceErrorDialogInitialize",ok_noop}, {"sceErrorDialogTerminate",ok_noop},
-    {"sceErrorDialogOpen",error_dialog_open}, {"sceErrorDialogUpdateStatus",error_dialog_status_get},
-    {"sceWebBrowserDialogInitialize",ok_noop}, {"sceWebBrowserDialogTerminate",ok_noop},
-    {"sceGameCustomDataDialogInitialize",ok_noop}, {"sceGameCustomDataDialogTerminate",ok_noop},
-    {"sceInvitationDialogInitialize",ok_noop}, {"sceInvitationDialogTerminate",ok_noop},
+    {"sceKernelLoadStartModule",MOD_ENTRY(load_start_module)}, {"sceKernelDlsym",MOD_ENTRY(not_found)},
+    {"fcntl",MOD_ENTRY(posix_fcntl)}, {"pthread_cancel",MOD_ENTRY(posix_cancel)},
+    {"sceHttpGetLastErrno",MOD_ENTRY(http_last_errno)}, {"sceHttpAbortRequest",MOD_ENTRY(ok_noop)},
+    {"sceHttpGetAllResponseHeaders",MOD_ENTRY(http_network)}, {"sceHttpGetMemoryPoolStats",MOD_ENTRY(http_network)},
+    {"sceHttpUriParse",MOD_ENTRY(http_bad_url)}, {"sceHttpUriBuild",MOD_ENTRY(http_bad_url)}, {"sceHttpUriEscape",MOD_ENTRY(http_bad_url)},
+    {"sceWebBrowserDialogOpen",MOD_ENTRY(dialog_unavailable)}, {"sceWebBrowserDialogOpenForPredeterminedContent",MOD_ENTRY(dialog_unavailable)},
+    {"sceWebBrowserDialogUpdateStatus",MOD_ENTRY(dialog_none)}, {"sceWebBrowserDialogGetResult",MOD_ENTRY(dialog_unavailable)},
+    {"sceWebBrowserDialogClose",MOD_ENTRY(ok_noop)}, {"sceWebBrowserDialogResetCookie",MOD_ENTRY(ok_noop)},
+    {"sceGameCustomDataDialogOpenA",MOD_ENTRY(dialog_unavailable)}, {"sceGameCustomDataDialogUpdateStatus",MOD_ENTRY(dialog_none)},
+    {"sceGameCustomDataDialogGetResultA",MOD_ENTRY(dialog_unavailable)},
+    {"sceInvitationDialogOpenA",MOD_ENTRY(dialog_unavailable)}, {"sceInvitationDialogUpdateStatus",MOD_ENTRY(dialog_none)},
+    {"sceInvitationDialogGetResultA",MOD_ENTRY(dialog_unavailable)},
+    {"sceSigninDialogOpen",MOD_ENTRY(dialog_unavailable)}, {"sceSigninDialogUpdateStatus",MOD_ENTRY(dialog_none)},
+    {"sceSigninDialogGetResult",MOD_ENTRY(dialog_unavailable)},
+    {"sceNpSnsFacebookDialogOpen",MOD_ENTRY(dialog_unavailable)}, {"sceNpSnsFacebookDialogUpdateStatus",MOD_ENTRY(dialog_none)},
+    {"sceNpSnsFacebookDialogGetResult",MOD_ENTRY(dialog_unavailable)},
+    {"sceNpProfileDialogOpenA",MOD_ENTRY(dialog_unavailable)}, {"sceNpCommerceDialogGetResult",MOD_ENTRY(dialog_unavailable)},
+    {"sceImeDialogGetPanelSizeExtended",MOD_ENTRY(dialog_unavailable)},
+    {"sceNetGetMacAddress",MOD_ENTRY(net_mac)}, {"sceNetGetSockInfo",MOD_ENTRY(socket_badf)},
+    {"sceMoveGetDeviceInfo",MOD_ENTRY(move_absent)}, {"sceMoveSetVibration",MOD_ENTRY(move_absent)},
+    {"sceGameLiveStreamingGetCurrentStatus2",MOD_ENTRY(streaming_off)}, {"sceGameLiveStreamingGetProgramInfo",MOD_ENTRY(streaming_off)},
+    {"sceNpTrophyShowTrophyList",MOD_ENTRY(ok_noop)}, {"sceNpTrophyCaptureScreenshot",MOD_ENTRY(ok_noop)},
+    {"sceNpTrophyGetGameIcon",MOD_ENTRY(trophy_no_icon)}, {"sceNpTrophyGetGroupIcon",MOD_ENTRY(trophy_no_icon)},
+    {"sceNpTrophyGetTrophyIcon",MOD_ENTRY(trophy_no_icon)}, {"sceNpTrophyGetGroupInfo",MOD_ENTRY(trophy_no_icon)},
+    {"sceSystemServiceLoadExec",MOD_ENTRY(load_exec)},
+    {"sceVoiceQoSInit",MOD_ENTRY(ok_noop)}, {"sceVoiceQoSEnd",MOD_ENTRY(ok_noop)},
+    {"sceVoiceQoSCreateLocalEndpoint",MOD_ENTRY(voiceqos_create)}, {"sceVoiceQoSDeleteLocalEndpoint",MOD_ENTRY(ok_noop)},
+    {"sceVoiceQoSCreateRemoteEndpoint",MOD_ENTRY(voiceqos_create)}, {"sceVoiceQoSDeleteRemoteEndpoint",MOD_ENTRY(ok_noop)},
+    {"sceVoiceQoSConnect",MOD_ENTRY(voiceqos_create)}, {"sceVoiceQoSDisconnect",MOD_ENTRY(ok_noop)},
+    {"sceVoiceQoSGetLocalEndpointAttribute",MOD_ENTRY(voiceqos_get_attr)}, {"sceVoiceQoSSetLocalEndpointAttribute",MOD_ENTRY(ok_noop)},
+    {"sceVoiceQoSReadPacket",MOD_ENTRY(voiceqos_read)}, {"sceVoiceQoSWritePacket",MOD_ENTRY(ok_noop)},
+    {"sceScreenShotEnable",MOD_ENTRY(ok_noop)}, {"sceScreenShotDisable",MOD_ENTRY(ok_noop)},
+    {"sceSharePlayInitialize",MOD_ENTRY(ok_noop)}, {"sceSharePlaySetProhibition",MOD_ENTRY(ok_noop)}, {"sceSharePlayTerminate",MOD_ENTRY(ok_noop)},
+    {"sceGameLiveStreamingInitialize",MOD_ENTRY(ok_noop)}, {"sceGameLiveStreamingTerminate",MOD_ENTRY(ok_noop)},
+    {"sceGameLiveStreamingEnableLiveStreaming",MOD_ENTRY(ok_noop)},
+    {"sceNetCtlTerm",MOD_ENTRY(ok_noop)}, {"sceNpCommerceShowPsStoreIcon",MOD_ENTRY(ok_noop)}, {"sceNpCommerceHidePsStoreIcon",MOD_ENTRY(ok_noop)},
+    {"sceSystemServiceGetPlatformPrivacySetting",MOD_ENTRY(privacy_setting)},
+    {"sceContentExportInit",MOD_ENTRY(ok_noop)}, {"sceContentExportTerm",MOD_ENTRY(ok_noop)},
+    {"sceErrorDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceErrorDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"sceErrorDialogOpen",MOD_ENTRY(error_dialog_open)}, {"sceErrorDialogUpdateStatus",MOD_ENTRY(error_dialog_status_get)},
+    {"sceWebBrowserDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceWebBrowserDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"sceGameCustomDataDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceGameCustomDataDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"sceInvitationDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceInvitationDialogTerminate",MOD_ENTRY(ok_noop)},
     /* Video recording (share button clips): accepted, nothing is recorded (as in shadPS4). */
-    {"sceVideoRecordingSetInfo",ok_noop}, {"sceVideoRecordingQueryMemSize2",ok_noop},
-    {"sceVideoRecordingOpen2",ok_noop}, {"sceVideoRecordingStart",ok_noop}, {"sceVideoRecordingStop",ok_noop},
-    {"sceVideoRecordingClose",ok_noop}, {"sceVideoRecordingGetStatus",ok_noop},
-    {"sceKernelCreateEventFlag",ef_create}, {"sceKernelDeleteEventFlag",ef_delete},
-    {"sceKernelSetEventFlag",ef_set}, {"sceKernelClearEventFlag",ef_clear},
-    {"sceKernelPollEventFlag",ef_poll}, {"sceKernelWaitEventFlag",ef_wait},
-    {"sceKernelCancelEventFlag",ef_cancel},
-    {"sceKernelIsNeoMode",is_neo_mode}, {"sceKernelGetCpumode",get_cpumode},
-    {"scePthreadGetthreadid",thread_id}, {"scePthreadGetname",thread_name},
-    {"sceKernelChmod",kernel_chmod}, {"sceKernelUtimes",kernel_utimes}, {"sceKernelGetdents",kernel_getdents},
-    {"sceKernelGetPrtAperture",prt_aperture}, {"_nanosleep",kernel_nanosleep},
-    {"sceKernelConvertLocaltimeToUtc",local_to_utc}, {"sceKernelConvertUtcToLocaltime",utc_to_local},
-    {"sceKernelAvailableFlexibleMemorySize",available_flexible},
-    {"_sceKernelRtldThreadAtexitIncrement",ok_noop}, {"_sceKernelRtldThreadAtexitDecrement",ok_noop},
-    {"_sceKernelSetThreadAtexitCount",ok_noop}, {"_sceKernelSetThreadAtexitReport",ok_noop},
-    {"_sceKernelSetThreadDtors",ok_noop},
-    {"sceKernelIsAddressSanitizerEnabled",ok_noop},
-    {"sceKernelGetSanitizerMallocReplaceExternal",null_pointer},
-    {"sceKernelGetSanitizerNewReplaceExternal",null_pointer},
-    {"sceKernelGetModuleInfoForUnwind",not_found}, {"sceKernelInternalMemoryGetModuleSegmentInfo",not_found},
-    {"sceSysmoduleGetModuleInfoForUnwind",not_found}, {"sceLibcHeapGetTraceInfo",heap_trace_info}, {"Func_7C980FFB0AA27E7A",disc_map_query},
+    {"sceVideoRecordingSetInfo",MOD_ENTRY(ok_noop)}, {"sceVideoRecordingQueryMemSize2",MOD_ENTRY(ok_noop)},
+    {"sceVideoRecordingOpen2",MOD_ENTRY(ok_noop)}, {"sceVideoRecordingStart",MOD_ENTRY(ok_noop)}, {"sceVideoRecordingStop",MOD_ENTRY(ok_noop)},
+    {"sceVideoRecordingClose",MOD_ENTRY(ok_noop)}, {"sceVideoRecordingGetStatus",MOD_ENTRY(ok_noop)},
+    {"sceKernelCreateEventFlag",MOD_ENTRY(ef_create)}, {"sceKernelDeleteEventFlag",MOD_ENTRY(ef_delete)},
+    {"sceKernelSetEventFlag",MOD_ENTRY(ef_set)}, {"sceKernelClearEventFlag",MOD_ENTRY(ef_clear)},
+    {"sceKernelPollEventFlag",MOD_ENTRY(ef_poll)}, {"sceKernelWaitEventFlag",MOD_ENTRY(ef_wait)},
+    {"sceKernelCancelEventFlag",MOD_ENTRY(ef_cancel)},
+    {"sceKernelIsNeoMode",MOD_ENTRY(is_neo_mode)}, {"sceKernelGetCpumode",MOD_ENTRY(get_cpumode)},
+    {"scePthreadGetthreadid",MOD_ENTRY(thread_id)}, {"scePthreadGetname",MOD_ENTRY(thread_name)},
+    {"sceKernelChmod",MOD_ENTRY(kernel_chmod)}, {"sceKernelUtimes",MOD_ENTRY(kernel_utimes)}, {"sceKernelGetdents",MOD_ENTRY(kernel_getdents)},
+    {"sceKernelGetPrtAperture",MOD_ENTRY(prt_aperture)}, {"_nanosleep",MOD_ENTRY(kernel_nanosleep)},
+    {"sceKernelConvertLocaltimeToUtc",MOD_ENTRY(local_to_utc)}, {"sceKernelConvertUtcToLocaltime",MOD_ENTRY(utc_to_local)},
+    {"sceKernelAvailableFlexibleMemorySize",MOD_ENTRY(available_flexible)},
+    {"_sceKernelRtldThreadAtexitIncrement",MOD_ENTRY(ok_noop)}, {"_sceKernelRtldThreadAtexitDecrement",MOD_ENTRY(ok_noop)},
+    {"_sceKernelSetThreadAtexitCount",MOD_ENTRY(ok_noop)}, {"_sceKernelSetThreadAtexitReport",MOD_ENTRY(ok_noop)},
+    {"_sceKernelSetThreadDtors",MOD_ENTRY(ok_noop)},
+    {"sceKernelIsAddressSanitizerEnabled",MOD_ENTRY(ok_noop)},
+    {"sceKernelGetSanitizerMallocReplaceExternal",MOD_ENTRY(null_pointer)},
+    {"sceKernelGetSanitizerNewReplaceExternal",MOD_ENTRY(null_pointer)},
+    {"sceKernelGetModuleInfoForUnwind",MOD_ENTRY(not_found)}, {"sceKernelInternalMemoryGetModuleSegmentInfo",MOD_ENTRY(not_found)},
+    {"sceSysmoduleGetModuleInfoForUnwind",MOD_ENTRY(not_found)}, {"sceLibcHeapGetTraceInfo",MOD_ENTRY(heap_trace_info)}, {"Func_7C980FFB0AA27E7A",MOD_ENTRY(disc_map_query)},
     /* WipEout: nobody connects through Remote Play. */
-    {"sceRemoteplayInitialize",ok_noop}, {"sceRemoteplayTerminate",ok_noop},
-    {"sceRemoteplayGetConnectionStatus",out2_zero},
+    {"sceRemoteplayInitialize",MOD_ENTRY(ok_noop)}, {"sceRemoteplayTerminate",MOD_ENTRY(ok_noop)},
+    {"sceRemoteplayGetConnectionStatus",MOD_ENTRY(out2_zero)},
     /* WipEout: no share menu or social screen; mastering and Ajm memory need no state (shadPS4). */
-    {"sceShareUtilityInitializeEx2",ok_noop}, {"sceShareUtilityTerminate",ok_noop},
-    {"sceShareUtilityOpenShareMenuDefault",ok_noop},
-    {"sceSocialScreenInitialize",ok_noop}, {"sceSocialScreenTerminate",ok_noop},
-    {"sceAudioOutMasteringInit",ok_noop}, {"sceAudioOutMasteringSetParam",ok_noop},
-    {"sceAudioOutMasteringTerm",ok_noop}, {"sceAjmMemoryUnregister",ok_noop},
-    {"sceKernelUuidCreate",uuid_create},
-    {"sceHmdInitialize315",hmd_initialize}, {"sceHmdTerminate",hmd_terminate},
-    {"sceHmdOpen",hmd_open}, {"sceHmdClose",hmd_close}, {"sceHmdGetDeviceInformation",hmd_device_info},
-    {"sceHmdGetDeviceInformationByHandle",hmd_by_handle}, {"sceHmdGetFieldOfView",hmd_by_handle},
-    {"sceHmdReprojectionInitialize",ok_noop}, {"sceHmdReprojectionFinalize",ok_noop},
-    {"sceHmdReprojectionStart",ok_noop}, {"sceHmdReprojectionStop",ok_noop},
-    {"sceHmdReprojectionSetDisplayBuffers",ok_noop}, {"sceHmdReprojectionUnsetDisplayBuffers",ok_noop},
-    {"sceHmdReprojectionSetOutputMinColor",ok_noop},
-    {"sceHmdReprojectionQueryGarlicBuffSize",hmd_garlic_size}, {"sceHmdReprojectionQueryOnionBuffSize",hmd_onion_size},
-    {"sceHmdReprojectionQueryGarlicBuffAlign",hmd_buffer_align}, {"sceHmdReprojectionQueryOnionBuffAlign",hmd_buffer_align},
-    {"sceHmdSetupDialogInitialize",ok_noop}, {"sceHmdSetupDialogTerminate",ok_noop},
-    {"sceHmdSetupDialogOpen",ok_noop}, {"sceHmdSetupDialogClose",ok_noop},
-    {"sceHmdSetupDialogUpdateStatus",dialog_finished}, {"sceHmdSetupDialogGetResult",hmd_dialog_result},
-    {"sceCameraIsAttached",camera_attached}, {"sceCameraOpen",camera_not_connected},
-    {"sceCameraClose",camera_not_open}, {"sceCameraStart",camera_not_open}, {"sceCameraStop",camera_not_open},
-    {"sceCameraSetConfig",camera_not_open}, {"sceCameraSetVideoSync",camera_not_open},
-    {"sceCameraGetFrameData",camera_not_open},
+    {"sceShareUtilityInitializeEx2",MOD_ENTRY(ok_noop)}, {"sceShareUtilityTerminate",MOD_ENTRY(ok_noop)},
+    {"sceShareUtilityOpenShareMenuDefault",MOD_ENTRY(ok_noop)},
+    {"sceSocialScreenInitialize",MOD_ENTRY(ok_noop)}, {"sceSocialScreenTerminate",MOD_ENTRY(ok_noop)},
+    {"sceAudioOutMasteringInit",MOD_ENTRY(ok_noop)}, {"sceAudioOutMasteringSetParam",MOD_ENTRY(ok_noop)},
+    {"sceAudioOutMasteringTerm",MOD_ENTRY(ok_noop)}, {"sceAjmMemoryUnregister",MOD_ENTRY(ok_noop)},
+    {"sceKernelUuidCreate",MOD_ENTRY(uuid_create)},
+    {"sceHmdInitialize315",MOD_ENTRY(hmd_initialize)}, {"sceHmdTerminate",MOD_ENTRY(hmd_terminate)},
+    {"sceHmdOpen",MOD_ENTRY(hmd_open)}, {"sceHmdClose",MOD_ENTRY(hmd_close)}, {"sceHmdGetDeviceInformation",MOD_ENTRY(hmd_device_info)},
+    {"sceHmdGetDeviceInformationByHandle",MOD_ENTRY(hmd_by_handle)}, {"sceHmdGetFieldOfView",MOD_ENTRY(hmd_by_handle)},
+    {"sceHmdReprojectionInitialize",MOD_ENTRY(ok_noop)}, {"sceHmdReprojectionFinalize",MOD_ENTRY(ok_noop)},
+    {"sceHmdReprojectionStart",MOD_ENTRY(ok_noop)}, {"sceHmdReprojectionStop",MOD_ENTRY(ok_noop)},
+    {"sceHmdReprojectionSetDisplayBuffers",MOD_ENTRY(ok_noop)}, {"sceHmdReprojectionUnsetDisplayBuffers",MOD_ENTRY(ok_noop)},
+    {"sceHmdReprojectionSetOutputMinColor",MOD_ENTRY(ok_noop)},
+    {"sceHmdReprojectionQueryGarlicBuffSize",MOD_ENTRY(hmd_garlic_size)}, {"sceHmdReprojectionQueryOnionBuffSize",MOD_ENTRY(hmd_onion_size)},
+    {"sceHmdReprojectionQueryGarlicBuffAlign",MOD_ENTRY(hmd_buffer_align)}, {"sceHmdReprojectionQueryOnionBuffAlign",MOD_ENTRY(hmd_buffer_align)},
+    {"sceHmdSetupDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceHmdSetupDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"sceHmdSetupDialogOpen",MOD_ENTRY(ok_noop)}, {"sceHmdSetupDialogClose",MOD_ENTRY(ok_noop)},
+    {"sceHmdSetupDialogUpdateStatus",MOD_ENTRY(dialog_finished)}, {"sceHmdSetupDialogGetResult",MOD_ENTRY(hmd_dialog_result)},
+    {"sceCameraIsAttached",MOD_ENTRY(camera_attached)}, {"sceCameraOpen",MOD_ENTRY(camera_not_connected)},
+    {"sceCameraClose",MOD_ENTRY(camera_not_open)}, {"sceCameraStart",MOD_ENTRY(camera_not_open)}, {"sceCameraStop",MOD_ENTRY(camera_not_open)},
+    {"sceCameraSetConfig",MOD_ENTRY(camera_not_open)}, {"sceCameraSetVideoSync",MOD_ENTRY(camera_not_open)},
+    {"sceCameraGetFrameData",MOD_ENTRY(camera_not_open)},
     /* PlayGo: every chunk is installed, so its dialog finishes at once. */
-    {"scePlayGoDialogInitialize",ok_noop}, {"scePlayGoDialogTerminate",ok_noop},
-    {"scePlayGoDialogOpen",ok_noop}, {"scePlayGoDialogClose",ok_noop},
-    {"scePlayGoDialogUpdateStatus",dialog_finished}, {"scePlayGoDialogGetStatus",dialog_finished},
-    {"sceErrorDialogGetStatus",error_dialog_status_get}, {"sceErrorDialogClose",ok_noop},
-    {"sceSigninDialogInitialize",ok_noop}, {"sceSigninDialogTerminate",ok_noop},
-    {"sceNpSnsFacebookDialogInitialize",ok_noop}, {"sceNpSnsFacebookDialogTerminate",ok_noop},
+    {"scePlayGoDialogInitialize",MOD_ENTRY(ok_noop)}, {"scePlayGoDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"scePlayGoDialogOpen",MOD_ENTRY(ok_noop)}, {"scePlayGoDialogClose",MOD_ENTRY(ok_noop)},
+    {"scePlayGoDialogUpdateStatus",MOD_ENTRY(dialog_finished)}, {"scePlayGoDialogGetStatus",MOD_ENTRY(dialog_finished)},
+    {"sceErrorDialogGetStatus",MOD_ENTRY(error_dialog_status_get)}, {"sceErrorDialogClose",MOD_ENTRY(ok_noop)},
+    {"sceSigninDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceSigninDialogTerminate",MOD_ENTRY(ok_noop)},
+    {"sceNpSnsFacebookDialogInitialize",MOD_ENTRY(ok_noop)}, {"sceNpSnsFacebookDialogTerminate",MOD_ENTRY(ok_noop)},
     /* No add-ons: downloads are accepted but never arrive, and no entitlement key exists. */
-    {"sceAppContentAddcontEnqueueDownload",ok_noop}, {"sceAppContentGetEntitlementKey",no_entitlement},
+    {"sceAppContentAddcontEnqueueDownload",MOD_ENTRY(ok_noop)}, {"sceAppContentGetEntitlementKey",MOD_ENTRY(no_entitlement)},
     /* HTTP settings are accepted; every request still fails with SCE_HTTP_ERROR_NETWORK. */
-    {"sceHttpsGetCaList",https_ca_list}, {"sceHttpsSetSslCallback",ok_noop},
-    {"sceHttpSetCookieEnabled",ok_noop}, {"sceHttpSetChunkedTransferEnabled",ok_noop},
-    {"sceHttpSetRecvTimeOut",ok_noop}, {"sceHttpSetResolveTimeOut",ok_noop}, {"sceHttpSetSendTimeOut",ok_noop},
-    {"sceRandomGetRandomNumber",random_number},
-    {"pthread_rwlock_init",posix_rw_init}, {"pthread_rwlock_destroy",posix_rw_destroy},
-    {"pthread_rwlock_rdlock",posix_rw_rdlock}, {"pthread_rwlock_wrlock",posix_rw_wrlock},
-    {"pthread_rwlock_unlock",posix_rw_unlock},
-    {"pthread_getschedparam",posix_getschedparam}, {"pthread_setschedparam",posix_setschedparam},
-    {"sched_get_priority_max",sched_max}, {"sched_get_priority_min",sched_min},
-    {"pthread_mutexattr_setprotocol",mutexattr_setprotocol},
-    {"socket",socket_none},
-    {"accept",socket_badf}, {"bind",socket_badf}, {"connect",socket_badf}, {"getpeername",socket_badf},
-    {"getsockname",socket_badf}, {"getsockopt",socket_badf}, {"setsockopt",socket_badf}, {"listen",socket_badf},
-    {"recv",socket_badf}, {"recvfrom",socket_badf}, {"send",socket_badf}, {"sendto",socket_badf},
-    {"shutdown",socket_badf}, {"select",socket_badf},
-    {"sceCoredumpRegisterCoredumpHandler",ok_noop}, {"sceCoredumpWriteUserData",ok_noop},
-    {"scePlayGoGetEta",playgo_eta}, {"scePlayGoGetToDoList",playgo_todo}, {"scePlayGoPrefetch",ok_noop},
-    {"sceAppContentTemporaryDataMount2",temp_mount2},
+    {"sceHttpsGetCaList",MOD_ENTRY(https_ca_list)}, {"sceHttpsSetSslCallback",MOD_ENTRY(ok_noop)},
+    {"sceHttpSetCookieEnabled",MOD_ENTRY(ok_noop)}, {"sceHttpSetChunkedTransferEnabled",MOD_ENTRY(ok_noop)},
+    {"sceHttpSetRecvTimeOut",MOD_ENTRY(ok_noop)}, {"sceHttpSetResolveTimeOut",MOD_ENTRY(ok_noop)}, {"sceHttpSetSendTimeOut",MOD_ENTRY(ok_noop)},
+    {"sceRandomGetRandomNumber",MOD_ENTRY(random_number)},
+    {"pthread_rwlock_init",MOD_ENTRY(posix_rw_init)}, {"pthread_rwlock_destroy",MOD_ENTRY(posix_rw_destroy)},
+    {"pthread_rwlock_rdlock",MOD_ENTRY(posix_rw_rdlock)}, {"pthread_rwlock_wrlock",MOD_ENTRY(posix_rw_wrlock)},
+    {"pthread_rwlock_unlock",MOD_ENTRY(posix_rw_unlock)},
+    {"pthread_getschedparam",MOD_ENTRY(posix_getschedparam)}, {"pthread_setschedparam",MOD_ENTRY(posix_setschedparam)},
+    {"sched_get_priority_max",MOD_ENTRY(sched_max)}, {"sched_get_priority_min",MOD_ENTRY(sched_min)},
+    {"pthread_mutexattr_setprotocol",MOD_ENTRY(mutexattr_setprotocol)},
+    {"socket",MOD_ENTRY(socket_none)},
+    {"accept",MOD_ENTRY(socket_badf)}, {"bind",MOD_ENTRY(socket_badf)}, {"connect",MOD_ENTRY(socket_badf)}, {"getpeername",MOD_ENTRY(socket_badf)},
+    {"getsockname",MOD_ENTRY(socket_badf)}, {"getsockopt",MOD_ENTRY(socket_badf)}, {"setsockopt",MOD_ENTRY(socket_badf)}, {"listen",MOD_ENTRY(socket_badf)},
+    {"recv",MOD_ENTRY(socket_badf)}, {"recvfrom",MOD_ENTRY(socket_badf)}, {"send",MOD_ENTRY(socket_badf)}, {"sendto",MOD_ENTRY(socket_badf)},
+    {"shutdown",MOD_ENTRY(socket_badf)}, {"select",MOD_ENTRY(socket_badf)},
+    {"sceCoredumpRegisterCoredumpHandler",MOD_ENTRY(ok_noop)}, {"sceCoredumpWriteUserData",MOD_ENTRY(ok_noop)},
+    {"scePlayGoGetEta",MOD_ENTRY(playgo_eta)}, {"scePlayGoGetToDoList",MOD_ENTRY(playgo_todo)}, {"scePlayGoPrefetch",MOD_ENTRY(ok_noop)},
+    {"sceAppContentTemporaryDataMount2",MOD_ENTRY(temp_mount2)},
     /* Knack: CPU 0 for every thread, as shadPS4; temporary data always has 1 GB free. */
-    {"sceKernelGetCurrentCpu",ok_noop}, {"sceAppContentTemporaryDataGetAvailableSpaceKb",temp_space},
-    {"scePngDecQueryMemorySize",png_memory_size}, {"scePngDecCreate",png_create}, {"scePngDecDelete",png_delete},
-    {"scePngDecParseHeader",png_parse}, {"scePngDecDecode",png_decode},
+    {"sceKernelGetCurrentCpu",MOD_ENTRY(ok_noop)}, {"sceAppContentTemporaryDataGetAvailableSpaceKb",MOD_ENTRY(temp_space)},
+    {"scePngDecQueryMemorySize",MOD_ENTRY(png_memory_size)}, {"scePngDecCreate",MOD_ENTRY(png_create)}, {"scePngDecDelete",MOD_ENTRY(png_delete)},
+    {"scePngDecParseHeader",MOD_ENTRY(png_parse)}, {"scePngDecDecode",MOD_ENTRY(png_decode)},
 };
 /* MediEvil native output (SANCTUARY_UE4_SETRES=WxH, run.py): the base PS4 renderer makes its buffers at
  * the display size at start and only a live r.SetRes change resizes them (the debug menu's
@@ -717,12 +861,19 @@ static int ue4_setres(const char *text) {
     if (!cvar) { printf("Native output: r.SetRes not found\n"); return 0; }
     uintptr_t vtable=*(const uintptr_t *)cvar;
     if (vtable<lo || vtable>=hi) { printf("Native output: unexpected r.SetRes object\n"); return 0; }
+#ifndef SANC_NATIVE_EXTRA
     typedef uint32_t (ABI *GetFlags)(uintptr_t);
     typedef void (ABI *Set)(uintptr_t, const uint16_t *, uint32_t);
+#endif
     uintptr_t get_flags=*(const uintptr_t *)(vtable+0x20), set=*(const uintptr_t *)(vtable+0x68);
     if (get_flags<lo || get_flags>=hi || set<lo || set>=hi) { printf("Native output: unexpected r.SetRes methods\n"); return 0; }
+#ifdef SANC_NATIVE_EXTRA
+    uint32_t flags=(uint32_t)sanc_guest_call3(get_flags,cvar,0,0)&0xff000000u;
+    sanc_guest_call3(set,cvar,(uintptr_t)value,flags);
+#else
     uint32_t flags=((GetFlags)get_flags)(cvar)&0xff000000u;
     ((Set)set)(cvar,value,flags);
+#endif
     printf("Native output: r.SetRes %s (live resolution change)\n",text);
     return 1;
 }
@@ -730,10 +881,20 @@ static int ue4_setres(const char *text) {
 /* A switch asked for by the in-game menu (window thread), done on the next game-thread poll. */
 static char ue4_requested[24];
 static int ue4_request_pending;
+#ifdef SANC_NATIVE_EXTRA
+static SancWaitMutex ue4_request_lock=SANC_WAIT_MUTEX_INIT;
+#endif
 void runtime_ue4_request_setres(const char *text) {
     if (!text || strlen(text)>=sizeof(ue4_requested)) return;
+#ifdef SANC_NATIVE_EXTRA
+    sanc_wait_lock(&ue4_request_lock);
+    strcpy(ue4_requested,text);
+    ue4_request_pending=1;
+    sanc_wait_unlock(&ue4_request_lock);
+#else
     strcpy(ue4_requested,text);
     __atomic_store_n(&ue4_request_pending,1,__ATOMIC_RELEASE);
+#endif
 }
 
 /* MediEvil native output (SANCTUARY_UE4_SETRES=WxH, run.py): the base PS4 renderer makes its buffers at
@@ -746,9 +907,19 @@ void runtime_ue4_request_setres(const char *text) {
 void runtime_ue4_setres_poll(void) {
     static int automatic_done;
     static unsigned reads;
+#ifdef SANC_NATIVE_EXTRA
+    char text[sizeof(ue4_requested)];
+    sanc_wait_lock(&ue4_request_lock);
+    int pending=ue4_request_pending;
+    if (pending) strcpy(text,ue4_requested);
+    ue4_request_pending=0;
+    sanc_wait_unlock(&ue4_request_lock);
+    if (pending) {
+#else
     if (__atomic_exchange_n(&ue4_request_pending,0,__ATOMIC_ACQ_REL)) {
         char text[sizeof(ue4_requested)];
         strcpy(text,ue4_requested);
+#endif
         if (reads>=600) ue4_setres(text);
         automatic_done=1; /* a choice in the menu wins over the start setting */
     }

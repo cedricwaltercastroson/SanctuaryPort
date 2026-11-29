@@ -4,7 +4,17 @@
 #include "../src/runtime_net.c"
 #include <assert.h>
 
+#ifdef SANC_NATIVE_NET
+#include "../src/abi/import_symbols.h"
+#include "../src/abi/native_guest_call.h"
+uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) {
+    const char *symbol=sanc_import_symbol(nid);
+    for (size_t i=0;symbol && i<count;++i) if (!strcmp(symbol,table[i].name)) return (uintptr_t)table[i].function;
+    return 0;
+}
+#else
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) { (void)table; (void)count; (void)nid; return 0; }
+#endif
 int32_t runtime_guest_errno(int e) { return e; }
 
 static struct sockaddr_in at(const char *ip, unsigned port) {
@@ -21,6 +31,18 @@ static GuestSockaddrIn guest(const char *ip, unsigned port) {
 static int allowed(const char *ip) { struct sockaddr_in a=at(ip,3074); return refused(&a)==NULL; }
 
 int main(void) {
+#ifdef SANC_NATIVE_NET
+    /* This fixture is run in separate processes for the offline and LAN paths. */
+    if (!getenv("SANCTUARY_LAN") || strcmp(getenv("SANCTUARY_LAN"),"1")) {
+        assert(!runtime_net_resolve("uBPlr0lbuiI#libSceNetCtl"));
+        assert(!runtime_net_resolve("Q4qBuN-c0ZM#libSceNet"));
+        puts("offline LAN resolver test: ok"); return 0;
+    }
+    int32_t state=-1;
+    uintptr_t fn=runtime_net_resolve("uBPlr0lbuiI#libSceNetCtl");
+    assert(fn && (int32_t)sanc_guest_call3(fn,(uintptr_t)&state,0,0)==0 && state==3);
+    assert(!runtime_net_resolve("unknown#libSceNet"));
+#endif
     /* The console's LAN: 192.168.4.10 on a /22 (broadcast 192.168.7.255). */
     lan_address();
     inet_pton(AF_INET,"192.168.4.10",&lan_ip);
@@ -49,17 +71,17 @@ int main(void) {
     assert(udp>=0);
     GuestSockaddrIn loop_any=guest("127.0.0.1",0);
     assert(net_bind(udp,&loop_any,sizeof(loop_any))==0);
-    GuestSockaddrIn far=guest("8.8.8.8",3074);
-    assert(net_sendto(udp,"x",1,0,&far,sizeof(far))==NET_ERROR(G_ENETUNREACH));
+    GuestSockaddrIn remote_addr=guest("8.8.8.8",3074);
+    assert(net_sendto(udp,"x",1,0,&remote_addr,sizeof(remote_addr))==NET_ERROR(G_ENETUNREACH));
     assert(*net_errno_loc()==G_ENETUNREACH);
-    struct sockaddr_in self; socklen_t n=sizeof(self);
+    struct sockaddr_in self; SancNetSockLen n=sizeof(self);
     assert(getsockname(udp,(struct sockaddr *)&self,&n)==0);
     GuestSockaddrIn back={sizeof(GuestSockaddrIn),2,self.sin_port,self.sin_addr.s_addr,0,{0}};
     assert(net_sendto(udp,"y",1,0,&back,sizeof(back))==1);
     char byte=0;
     assert(recv(udp,&byte,1,0)==1 && byte=='y'); /* only the local packet arrived */
     /* connect: refused the same way. */
-    assert(net_connect(udp,&far,sizeof(far))==NET_ERROR(G_ENETUNREACH));
+    assert(net_connect(udp,&remote_addr,sizeof(remote_addr))==NET_ERROR(G_ENETUNREACH));
     assert(net_close(udp)==0);
 
     /* accept: a connection from the local network is accepted. */
@@ -69,12 +91,12 @@ int main(void) {
     assert(net_listen(listener,4)==0);
     n=sizeof(self);
     assert(getsockname(listener,(struct sockaddr *)&self,&n)==0);
-    int client=socket(AF_INET,SOCK_STREAM,0);
+    HostSocket client=socket(AF_INET,SOCK_STREAM,0);
     assert(connect(client,(struct sockaddr *)&self,sizeof(self))==0);
     GuestSockaddrIn peer; uint32_t peer_size=sizeof(peer);
     int32_t accepted=net_accept(listener,&peer,&peer_size);
     assert(accepted>=0 && peer.family==2 && peer.addr==htonl(INADDR_LOOPBACK));
-    close(client); net_close(accepted); net_close(listener);
+    host_close(client); net_close(accepted); net_close(listener);
 
     puts("net test: ok");
     return 0;

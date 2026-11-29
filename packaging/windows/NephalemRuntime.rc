@@ -1,0 +1,4 @@
+#include <winuser.h>
+#include "native-msvc/NephalemAppIcon.h"
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "sanctuary-probe.manifest"
+NEPHALEM_APP_ICON_ID ICON "native-msvc/Nephalem.ico"

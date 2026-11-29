@@ -24,10 +24,28 @@ int APS5_VABI sceNgs2VoiceControl(Ngs2Handle, const Ngs2VoiceParamHeader*);
 int APS5_VABI sceNgs2VoiceGetState(Ngs2Handle, Ngs2VoiceState*, std::size_t);
 int APS5_VABI sceNgs2VoiceGetStateFlags(Ngs2Handle, std::uint32_t*);
 // Same structures on PS4 and PS5: exported as they are (only the address is taken).
+#ifdef SANC_NATIVE_NGS2
+int APS5_VABI sceNgs2SystemDestroy(uintptr_t system_handle, Ngs2ContextBufferInfo* buffer_info);
+int APS5_VABI sceNgs2SystemRender(uintptr_t system_handle, const Ngs2RenderBufferInfo* buffer_info, uint32_t num_buffer_info);
+int APS5_VABI sceNgs2SystemLock(uintptr_t system_handle);
+int APS5_VABI sceNgs2SystemUnlock(uintptr_t system_handle);
+int APS5_VABI sceNgs2SystemSetUserData(uintptr_t system_handle, uintptr_t user_data);
+int APS5_VABI sceNgs2SystemGetUserData(uintptr_t system_handle, uintptr_t* user_data);
+int APS5_VABI sceNgs2SystemSetGrainSamples(uintptr_t system_handle, uint32_t num_samples);
+int APS5_VABI sceNgs2SystemSetSampleRate(uintptr_t system_handle, uint32_t sample_rate);
+int APS5_VABI sceNgs2RackDestroy(uintptr_t rack_handle, Ngs2ContextBufferInfo* buffer_info);
+int APS5_VABI sceNgs2RackGetVoiceHandle(uintptr_t rack_handle, uint32_t voice_id, uintptr_t* handle);
+int APS5_VABI sceNgs2RackLock(uintptr_t rack_handle);
+int APS5_VABI sceNgs2RackUnlock(uintptr_t rack_handle);
+int APS5_VABI sceNgs2RackSetUserData(uintptr_t rack_handle, uintptr_t user_data);
+int APS5_VABI sceNgs2RackGetUserData(uintptr_t rack_handle, uintptr_t* user_data);
+int APS5_VABI sceNgs2VoiceGetOwner(uintptr_t voice_handle, uintptr_t* owner_rack, uint32_t* voice_index);
+#else
 void sceNgs2SystemDestroy(); void sceNgs2SystemRender(); void sceNgs2SystemLock(); void sceNgs2SystemUnlock();
 void sceNgs2SystemSetUserData(); void sceNgs2SystemGetUserData(); void sceNgs2SystemSetGrainSamples();
 void sceNgs2SystemSetSampleRate(); void sceNgs2RackDestroy(); void sceNgs2RackGetVoiceHandle(); void sceNgs2RackLock();
 void sceNgs2RackUnlock(); void sceNgs2RackSetUserData(); void sceNgs2RackGetUserData(); void sceNgs2VoiceGetOwner();
+#endif
 }
 
 namespace {
@@ -288,9 +306,42 @@ int APS5_VABI VoiceGetState(Ngs2Handle voice, void* state, std::size_t size) {
     ngs2_stop("NGS2: PS4 voice state size " + std::to_string(size) + " is not translated");
 }
 
+#ifdef SANC_NATIVE_NGS2
+extern "C" {
+void sanc_guest_ngs2_sceNgs2SystemCreate(void);
+void sanc_guest_ngs2_sceNgs2SystemCreateWithAllocator(void);
+void sanc_guest_ngs2_sceNgs2SystemQueryBufferSize(void);
+void sanc_guest_ngs2_sceNgs2RackCreate(void);
+void sanc_guest_ngs2_sceNgs2RackCreateWithAllocator(void);
+void sanc_guest_ngs2_sceNgs2RackQueryBufferSize(void);
+void sanc_guest_ngs2_sceNgs2VoiceControl(void);
+void sanc_guest_ngs2_sceNgs2VoiceGetState(void);
+void sanc_guest_ngs2_sceNgs2VoiceGetStateFlags(void);
+void sanc_guest_ngs2_sceNgs2SystemDestroy(void);
+void sanc_guest_ngs2_sceNgs2SystemRender(void);
+void sanc_guest_ngs2_sceNgs2SystemLock(void);
+void sanc_guest_ngs2_sceNgs2SystemUnlock(void);
+void sanc_guest_ngs2_sceNgs2SystemSetUserData(void);
+void sanc_guest_ngs2_sceNgs2SystemGetUserData(void);
+void sanc_guest_ngs2_sceNgs2SystemSetGrainSamples(void);
+void sanc_guest_ngs2_sceNgs2SystemSetSampleRate(void);
+void sanc_guest_ngs2_sceNgs2RackDestroy(void);
+void sanc_guest_ngs2_sceNgs2RackGetVoiceHandle(void);
+void sanc_guest_ngs2_sceNgs2RackLock(void);
+void sanc_guest_ngs2_sceNgs2RackUnlock(void);
+void sanc_guest_ngs2_sceNgs2RackSetUserData(void);
+void sanc_guest_ngs2_sceNgs2RackGetUserData(void);
+void sanc_guest_ngs2_sceNgs2VoiceGetOwner(void);
+}
+#endif
 struct Export { const char* name; void* function; };
+#ifdef SANC_NATIVE_NGS2
+#define SAME(name) {#name, reinterpret_cast<void*>(&sanc_guest_ngs2_##name)},
+#define PS4(name, function) SAME(name)
+#else
 #define SAME(name) {#name, reinterpret_cast<void*>(&name)},
 #define PS4(name, function) {#name, reinterpret_cast<void*>(&function)},
+#endif
 const Export exports[] = {
     PS4(sceNgs2SystemCreate, SystemCreate) PS4(sceNgs2SystemCreateWithAllocator, SystemCreateWithAllocator)
     PS4(sceNgs2SystemQueryBufferSize, SystemQueryBufferSize) PS4(sceNgs2RackCreate, RackCreate)
@@ -303,6 +354,19 @@ const Export exports[] = {
     SAME(sceNgs2RackGetUserData) SAME(sceNgs2VoiceGetOwner)
 };
 } // namespace
+
+#ifdef SANC_NATIVE_NGS2
+extern "C" int APS5_VABI sanc_host_ngs2_SystemCreate(const void* option, const Ngs2ContextBufferInfo* buffer, Ngs2Handle* handle) { return SystemCreate(option, buffer, handle); }
+extern "C" int APS5_VABI sanc_host_ngs2_SystemCreateWithAllocator(const void* option, const Ngs2BufferAllocator* allocator, Ngs2Handle* handle) { return SystemCreateWithAllocator(option, allocator, handle); }
+extern "C" int APS5_VABI sanc_host_ngs2_SystemQueryBufferSize(const void* option, Ngs2ContextBufferInfo* buffer) { return SystemQueryBufferSize(option, buffer); }
+extern "C" int APS5_VABI sanc_host_ngs2_RackCreate(Ngs2Handle system, std::uint32_t rackId, const void* option, const Ngs2ContextBufferInfo* buffer,
+                         Ngs2Handle* handle) { return RackCreate(system, rackId, option, buffer, handle); }
+extern "C" int APS5_VABI sanc_host_ngs2_RackCreateWithAllocator(Ngs2Handle system, std::uint32_t rackId, const void* option,
+                                      const Ngs2BufferAllocator* allocator, Ngs2Handle* handle) { return RackCreateWithAllocator(system, rackId, option, allocator, handle); }
+extern "C" int APS5_VABI sanc_host_ngs2_RackQueryBufferSize(std::uint32_t rackId, const void* option, Ngs2ContextBufferInfo* buffer) { return RackQueryBufferSize(rackId, option, buffer); }
+extern "C" int APS5_VABI sanc_host_ngs2_VoiceControl(Ngs2Handle voice, const Ngs2VoiceParamHeader* params) { return VoiceControl(voice, params); }
+extern "C" int APS5_VABI sanc_host_ngs2_VoiceGetState(Ngs2Handle voice, void* state, std::size_t size) { return VoiceGetState(voice, state, size); }
+#endif
 
 extern "C" std::uintptr_t runtime_lookup(const void* table, std::size_t count, const char* nid);
 extern "C" std::uintptr_t runtime_ngs2_resolve(const char* nid) {

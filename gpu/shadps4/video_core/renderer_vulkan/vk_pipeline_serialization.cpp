@@ -46,6 +46,10 @@ static constexpr u32 PipelineKeyVersion = 11u ^ SANCTUARY_SHADER_SOURCES_HASH; /
 
 namespace Vulkan {
 
+extern std::atomic<u64> g_sanctuary_pipeline_total_ns;
+extern std::atomic<u64> g_sanctuary_pipeline_driver_ns;
+extern std::atomic<u32> g_sanctuary_pipelines_built;
+
 namespace {
 // sanctuary: the test knobs that change recompiled SPIR-V (SANCTUARY_LIGHTING_TEST=dref,
 // SANCTUARY_AMD_PATHS_OFF=shaderext) get their own shader binary cache version.
@@ -282,7 +286,6 @@ vk::ResultValue<vk::UniquePipeline> CreateCachedGraphicsPipeline(
         const auto ns = u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                 std::chrono::steady_clock::now() - started)
                                 .count());
-        extern std::atomic<u64> g_sanctuary_pipeline_driver_ns;
         g_sanctuary_pipeline_driver_ns += ns;
         if (enabled) {
             (restored ? binary_restore_ns : binary_compile_ns) += ns;
@@ -1465,8 +1468,6 @@ void PipelineCache::PumpWarmUp() {
                 binary_key_ns.load() / 1e9, binary_load_ns.load() / 1e9,
                 binary_handles_ns.load() / 1e9, binary_restore_ns.load() / 1e9,
                 binary_compile_ns.load() / 1e9);
-    extern std::atomic<u64> g_sanctuary_pipeline_total_ns, g_sanctuary_pipeline_driver_ns;
-    extern std::atomic<u32> g_sanctuary_pipelines_built;
     const u32 built = std::max(1u, g_sanctuary_pipelines_built.load());
     std::printf("Pipeline build time: %u graphics pipelines, %.1f ms each (driver %.1f ms, the rest "
                 "%.1f ms), %.1f s in all\n",

@@ -1,7 +1,18 @@
 /* Offline AppContent provider for the configured base-game profile.
  * No package/DLC mounting, downloads, entitlement or license emulation. */
-#include <dirent.h>
+#if defined(SANC_NATIVE_CONTENT)
+#include "abi/native_content.h"
+#else
 #include "runtime.h"
+#define CONTENT_DEF static ABI
+#define CONTENT_IMPL(name) name
+#define CONTENT_ENTRY(name) name
+#endif
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <windows.h>
+#else
+#include <dirent.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,7 +36,7 @@ static void require_provider(void) {
  * runtime, so loading one only tracks a reference count. AppContent (0xb4)
  * additionally requires the configured content profile. */
 static unsigned module_refs[0x10000];
-static ABI int32_t module_load(uint16_t id) {
+CONTENT_DEF int32_t CONTENT_IMPL(module_load)(uint16_t id) {
     if (!id) return INVALID_ID;
     if (id==0xb4) require_provider();
     if (module_refs[id]==UINT32_MAX) { fputs("STOP: module reference overflow\n",stderr); exit(21); }
@@ -35,18 +46,18 @@ static ABI int32_t module_load(uint16_t id) {
     return 0;
 }
 /* Internal variant (WipEout's Fios2 loads 0xd7): same tracking; the module's start result is 0. */
-static ABI int32_t module_load_internal_arg(uint32_t id, int32_t argc, const void *argv, uint64_t flags, int32_t *result) {
+CONTENT_DEF int32_t CONTENT_IMPL(module_load_internal_arg)(uint32_t id, int32_t argc, const void *argv, uint64_t flags, int32_t *result) {
     (void)argc; (void)argv; (void)flags;
-    int32_t status=module_load((uint16_t)id);
+    int32_t status=CONTENT_IMPL(module_load)((uint16_t)id);
     if (!status && result) *result=0;
     return status;
 }
-static ABI int32_t module_loaded(uint16_t id) {
+CONTENT_DEF int32_t CONTENT_IMPL(module_loaded)(uint16_t id) {
     if (!id) return INVALID_ID;
     return module_refs[id] ? 0 : NOT_LOADED;
 }
-static ABI int32_t module_unload(uint16_t id) {
-    int32_t result=module_loaded(id);
+CONTENT_DEF int32_t CONTENT_IMPL(module_unload)(uint16_t id) {
+    int32_t result=CONTENT_IMPL(module_loaded)(id);
     if (result) return result;
     --module_refs[id];
     if (id==0xb4) { refs=module_refs[id]; if (!refs) initialized=0; }
@@ -56,7 +67,7 @@ static void require_loaded(void) {
     require_provider();
     if (!refs) { fputs("STOP: AppContent called before module load\n",stderr); exit(21); }
 }
-static ABI int32_t content_init(const unsigned char *init,unsigned char *boot) {
+CONTENT_DEF int32_t CONTENT_IMPL(content_init)(const unsigned char *init,unsigned char *boot) {
     require_loaded();
     if (!init || !boot) return PARAMETER;
     if (initialized) return BUSY;
@@ -70,7 +81,7 @@ static void require_initialized(void) {
     require_loaded();
     if (!initialized) { fputs("STOP: AppContent query before initialization\n",stderr); exit(21); }
 }
-static ABI int32_t param_int(uint32_t id,int32_t *out) {
+CONTENT_DEF int32_t CONTENT_IMPL(param_int)(uint32_t id,int32_t *out) {
     require_initialized();
     if (id>4 || !out) return PARAMETER;
     memcpy(out,&parameters[id],4); ++queries;
@@ -92,23 +103,49 @@ _Static_assert(sizeof(AddcontInfo)==24,"OrbisAppContentAddcontInfo layout");
 #endif
 static char addon_labels[32][17];
 static uint32_t addon_count, addons_scanned;
-static void scan_addon_dir(const char *dir) {
-    DIR *d=*dir ? opendir(dir) : NULL;
-    if (!d) { printf("Runtime: AppContent add-on folder not readable: %s\n",dir); return; }
-    for (struct dirent *e; (e=readdir(d)) && addon_count<32;) {
-        if (e->d_name[0]=='.') continue;
-        if (strlen(e->d_name)!=16) {
-            printf("Runtime: AppContent skipped %s in %s (an add-on folder is its 16-character label)\n",e->d_name,dir);
-            continue;
-        }
-        int known=0;
-        for (uint32_t i=0; i<addon_count && !known; ++i) known=!memcmp(addon_labels[i],e->d_name,16);
-        if (known) continue;
-        memcpy(addon_labels[addon_count],e->d_name,16); addon_labels[addon_count][16]=0;
-        printf("Runtime: AppContent add-on %s\n",addon_labels[addon_count]);
-        ++addon_count;
+static void record_addon(const char *dir, const char *name) {
+    if (name[0]=='.' || addon_count>=32) return;
+    if (strlen(name)!=16) {
+        printf("Runtime: AppContent skipped %s in %s (an add-on folder is its 16-character label)\n",name,dir);
+        return;
     }
-    closedir(d);
+    for (uint32_t i=0; i<addon_count; ++i)
+        if (!memcmp(addon_labels[i],name,16)) return;
+    memcpy(addon_labels[addon_count],name,16); addon_labels[addon_count][16]=0;
+    printf("Runtime: AppContent add-on %s\n",addon_labels[addon_count]);
+    ++addon_count;
+}
+static void scan_addon_dir(const char *dir) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    /* The runtime's filesystem paths are UTF-8. Use wide Win32 APIs, not the
+     * process ANSI code page; preserve the upstream entry-name filtering. */
+    wchar_t pattern[4099];
+    int count=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,dir,-1,pattern,4096);
+    if (count>1) {
+        size_t n=(size_t)count-1;
+        if (pattern[n-1]!=L'\\' && pattern[n-1]!=L'/') pattern[n++]=L'\\';
+        pattern[n++]=L'*'; pattern[n]=0;
+        WIN32_FIND_DATAW entry;
+        HANDLE find=FindFirstFileW(pattern,&entry);
+        if (find!=INVALID_HANDLE_VALUE) {
+            do {
+                char name[1024];
+                if (WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,entry.cFileName,-1,name,sizeof(name),NULL,NULL))
+                    record_addon(dir,name);
+            } while (addon_count<32 && FindNextFileW(find,&entry));
+            FindClose(find);
+            return;
+        }
+    }
+#else
+    DIR *d=*dir ? opendir(dir) : NULL;
+    if (d) {
+        for (struct dirent *e; addon_count<32 && (e=readdir(d));) record_addon(dir,e->d_name);
+        closedir(d);
+        return;
+    }
+#endif
+    printf("Runtime: AppContent add-on folder not readable: %s\n",dir);
 }
 static void scan_addons(void) {
     if (addons_scanned) return;
@@ -124,7 +161,7 @@ static void scan_addons(void) {
         p=end+1;
     }
 }
-static ABI int32_t addon_list(uint32_t service,void *list,uint32_t capacity,uint32_t *hits) {
+CONTENT_DEF int32_t CONTENT_IMPL(addon_list)(uint32_t service,void *list,uint32_t capacity,uint32_t *hits) {
     require_initialized();
     if ((!capacity || !list) && !hits) return PARAMETER;
     /* Other service labels (Diablo III 1.47 asks for label 1 too) have no add-ons here. */
@@ -142,10 +179,10 @@ static ABI int32_t addon_list(uint32_t service,void *list,uint32_t capacity,uint
 }
 /* Entitlement-only packs have nothing to mount. */
 #define ADDCONT_NOT_MOUNTED ((int32_t)0x80D90007)
-static ABI int32_t addon_mount(uint32_t service,const void *label,char *mount_point) {
+CONTENT_DEF int32_t CONTENT_IMPL(addon_mount)(uint32_t service,const void *label,char *mount_point) {
     (void)service; (void)label; (void)mount_point; return ADDCONT_NOT_MOUNTED;
 }
-static ABI int32_t addon_unmount(const char *mount_point) { (void)mount_point; return 0; }
+CONTENT_DEF int32_t CONTENT_IMPL(addon_unmount)(const char *mount_point) { (void)mount_point; return 0; }
 /* Add-ons the game can list once AppContent is initialized (for the system's entitlement event). */
 unsigned runtime_content_addons_ready(void) {
     if (!initialized) return 0;
@@ -153,15 +190,10 @@ unsigned runtime_content_addons_ready(void) {
     return addon_count;
 }
 uintptr_t runtime_content_resolve(const char *name) {
-    if (!strcmp(name,"g8cM39EUZ6o#libSceSysmodule")) return (uintptr_t)module_load;
-    if (!strcmp(name,"hHrGoGoNf+s#libSceSysmodule")) return (uintptr_t)module_load_internal_arg;
-    if (!strcmp(name,"fMP5NHUOaMk#libSceSysmodule")) return (uintptr_t)module_loaded;
-    if (!strcmp(name,"eR2bZFAAU0Q#libSceSysmodule")) return (uintptr_t)module_unload;
-    if (!strcmp(name,"R9lA82OraNs#libSceAppContent")) return (uintptr_t)content_init;
-    if (!strcmp(name,"99b82IKXpH4#libSceAppContent")) return (uintptr_t)param_int;
-    if (!strcmp(name,"xnd8BJzAxmk#libSceAppContent")) return (uintptr_t)addon_list;
-    if (!strcmp(name,"VANhIWcqYak#libSceAppContent")) return (uintptr_t)addon_mount;
-    if (!strcmp(name,"3rHWaV-1KC4#libSceAppContent")) return (uintptr_t)addon_unmount;
+    if (!name) return 0;
+#define SANC_CONTENT_EXPORT(nid, entry, arity) if (!strcmp(name,nid)) return (uintptr_t)CONTENT_ENTRY(entry);
+#include "abi/content_exports.inc"
+#undef SANC_CONTENT_EXPORT
     return 0;
 }
 void runtime_content_report(void) {

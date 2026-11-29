@@ -641,6 +641,28 @@ u64 PS4_SYSV_ABI sceKernelGetEventData(const OrbisKernelEvent* ev) {
     return ev->data;
 }
 
+#if defined(SANC_NATIVE_GPU_ABI)
+SANC_GPU_SCALAR(equeue, posix_kqueue, 0)
+SANC_GPU_SCALAR(equeue, posix_kevent, 6)
+SANC_GPU_SCALAR(equeue, sceKernelCreateEqueue, 2)
+SANC_GPU_SCALAR(equeue, sceKernelDeleteEqueue, 1)
+SANC_GPU_SCALAR(equeue, sceKernelWaitEqueue, 5)
+SANC_GPU_SCALAR(equeue, sceKernelGetEventUserData, 1)
+SANC_GPU_SCALAR(equeue, sceKernelAddUserEvent, 2)
+SANC_GPU_SCALAR(equeue, sceKernelAddUserEventEdge, 2)
+SANC_GPU_SCALAR(equeue, sceKernelAddHRTimerEvent, 4)
+SANC_GPU_SCALAR(equeue, sceKernelDeleteHRTimerEvent, 2)
+SANC_GPU_SCALAR(equeue, sceKernelAddTimerEvent, 4)
+SANC_GPU_SCALAR(equeue, sceKernelDeleteTimerEvent, 2)
+SANC_GPU_SCALAR(equeue, sceKernelTriggerUserEvent, 3)
+SANC_GPU_SCALAR(equeue, sceKernelDeleteUserEvent, 2)
+SANC_GPU_SCALAR(equeue, sceKernelGetEventId, 1)
+SANC_GPU_SCALAR(equeue, sceKernelGetEventFilter, 1)
+SANC_GPU_SCALAR(equeue, sceKernelGetEventData, 1)
+#undef LIB_FUNCTION
+#define LIB_FUNCTION(nid, lib, ver, mod, fn) SANC_GPU_REGISTER(equeue, nid, lib, ver, mod, fn)
+#endif
+
 void RegisterEventQueue(Core::Loader::SymbolsResolver* sym) {
     LIB_FUNCTION("nh2IFMgKTv8", "libScePosix", 1, "libkernel", posix_kqueue);
     LIB_FUNCTION("RW-GEfpnsqg", "libScePosix", 1, "libkernel", posix_kevent);

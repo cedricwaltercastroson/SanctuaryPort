@@ -17,6 +17,7 @@
 #include "sanctuary_settings.h"
 #include "sanctuary_toggles.h"
 #include "ffx_vk_portable.h"
+#include "video_core/renderer_vulkan/vk_fsr316.h"
 #include "video_core/host_shaders/upscale_merge_comp.h"
 #include "video_core/host_shaders/upscale_merge_rgb10a2_comp.h"
 #include "video_core/host_shaders/upscale_reactive_comp.h"
@@ -221,11 +222,39 @@ TemporalUpscaler::TemporalUpscaler(const Instance& instance_, Scheduler& schedul
 }
 
 TemporalUpscaler::~TemporalUpscaler() {
-    if (resources_ready) scheduler.Finish();
+    if (resources_ready || fsr316) scheduler.Finish();
+    fsr316.reset();
+    SanctuarySettings::Get().fsr3_active_version = 0;
     if (context) {
         scheduler.Finish();
         ffxVkPortableUpscaleContextDestroy(context);
     }
+}
+
+bool TemporalUpscaler::RecordFsr3(const FfxVkPortableUpscaleDispatchInfo& info) {
+    auto& state = SanctuarySettings::Get().fsr3_active_version;
+    if (!fsr316) {
+        const bool ok = context && ffxVkPortableUpscaleContextRecordDispatch(context, &info) == FFX_VK_PORTABLE_OK;
+        state = ok ? 314 : 0;
+        return ok;
+    }
+    // SDK 2.4 rotates four descriptor/view slots and destroys the next slot at
+    // unregister. Retire the oldest of three outstanding dispatches before reuse.
+    const u64 tick = scheduler.CurrentTick();
+    while (!fsr316_ticks.empty() && scheduler.IsFree(fsr316_ticks.front())) fsr316_ticks.pop_front();
+    if (fsr316_ticks.size() >= 3) {
+        if (fsr316_ticks.front() >= tick) { state = 0; return false; }
+        scheduler.Wait(fsr316_ticks.front());
+        fsr316_ticks.pop_front();
+    }
+    fsr316_ticks.push_back(tick);
+    const bool ok = fsr316->Record(info);
+    if (ok && state.exchange(316) != 316) {
+        std::puts("Upscaler: official FSR 3.1.6 dispatch active");
+        std::fflush(stdout);
+    }
+    if (!ok) state = 0;
+    return ok;
 }
 
 bool TemporalUpscaler::Active() const {
@@ -296,6 +325,7 @@ bool TemporalUpscaler::OnFrameStart() {
     const int preset = SanctuarySettings::RenderPreset();
     if (applied_preset != preset || settings.upscaler == SanctuarySettings::UpscalerOff) failed = false;
     const bool active = Active();
+    if (!active || !dispatched_last_frame) SanctuarySettings::Get().fsr3_active_version = 0;
     const bool jitter_on = active && settings.jitter && !SanctuaryToggle::Disabled(1u << 25);
     const int upscaler = settings.upscaler.load();
     const int output = settings.output_res.load();
@@ -728,7 +758,7 @@ void TemporalUpscaler::RunDisplayUpscale(VideoCore::ImageId frame) {
         failed = true;
         return;
     }
-    if (ffxVkPortableUpscaleContextRecordDispatch(context, &info) != FFX_VK_PORTABLE_OK) {
+    if (!RecordFsr3(info)) {
         std::printf("Upscaler: FSR 3 display dispatch failed\n");
         failed = true;
         return;
@@ -882,6 +912,9 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
     // FSR 4 owns no portable FSR 3 context, but its images can still be in flight.
     scheduler.Finish();
     resources_ready = false;
+    fsr316.reset();
+    fsr316_ticks.clear();
+    SanctuarySettings::Get().fsr3_active_version = 0;
     if (context) {
         ffxVkPortableUpscaleContextDestroy(context);
         context = nullptr;
@@ -921,7 +954,17 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
             PrintIssues("create info", issues);
             return false;
         }
-        if (ffxVkPortableUpscaleContextCreate(&device_info, &create_info, &context) !=
+        // Initial official-DLL candidate is limited to NVIDIA GPUs. Other vendors
+        // keep the proven portable backend until separately validated.
+        if (instance.GetPhysicalDevice().getProperties().vendorID == 0x10de) {
+            auto candidate = std::make_unique<Fsr316>();
+            if (candidate->Create(device_info, create_info)) {
+                fsr316 = std::move(candidate);
+                std::puts("Upscaler: official FSR 3.1.6 context verified");
+            }
+        }
+        if (!fsr316) std::puts("Upscaler: using portable FSR 3.1.4");
+        if (!fsr316 && ffxVkPortableUpscaleContextCreate(&device_info, &create_info, &context) !=
             FFX_VK_PORTABLE_OK) {
             std::printf("Upscaler: FSR 3 context creation failed\n");
             context = nullptr;
@@ -1031,6 +1074,7 @@ bool TemporalUpscaler::EnsureResources(u32 w, u32 h, u32 ow, u32 oh, bool hdr) {
         std::printf("Upscaler: FSR 4 inputs %ux%u -> %ux%u\n", w, h, ow, oh);
         return true;
     }
+    if (fsr316) return true;
     FfxVkPortableMemoryUsage usage{};
     usage.structSize = sizeof(usage);
     ffxVkPortableUpscaleContextGetMemoryUsage(context, &usage);
@@ -1735,8 +1779,7 @@ void TemporalUpscaler::Run() {
                 PrintIssues("dispatch", issues);
             }
             failed = true;
-        } else if (ffxVkPortableUpscaleContextRecordDispatch(context, &info) !=
-                   FFX_VK_PORTABLE_OK) {
+        } else if (!RecordFsr3(info)) {
             std::printf("Upscaler: FSR 3 dispatch failed\n");
             failed = true;
         } else {
@@ -2336,7 +2379,7 @@ void TemporalUpscaler::RunScaled() {
     if (const u64 issues = ffxVkPortableValidateUpscaleDispatchInfo(&create_info, &info)) {
         PrintIssues("scaled dispatch", issues);
         failed = true;
-    } else if (ffxVkPortableUpscaleContextRecordDispatch(context, &info) != FFX_VK_PORTABLE_OK) {
+    } else if (!RecordFsr3(info)) {
         std::printf("Upscaler: FSR 3 scaled dispatch failed\n");
         failed = true;
     } else {

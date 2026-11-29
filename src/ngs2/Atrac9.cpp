@@ -381,7 +381,9 @@ static int ParseWaveform(const RiffChunks& chunks, std::size_t size, Ngs2Wavefor
     ngs2_stop("NGS2: parsing waveform format tag " + Ngs2Hex(tag) + " is not implemented");
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(default)
+#endif
 
 extern "C" {
 
@@ -452,4 +454,6 @@ int APS5_VABI sceNgs2CalcWaveformBlock(const Ngs2WaveformFormat* format, uint32_
 
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility pop
+#endif

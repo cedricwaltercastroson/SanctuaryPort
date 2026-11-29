@@ -251,39 +251,74 @@ s32 PS4_SYSV_ABI sceAvPlayerStreamCount(AvPlayerHandle handle) {
     return handle->GetStreamCount();
 }
 
+// This upstream stub never consumes the guest va_list. On MSVC it must be
+// treated as an opaque SysV pointer, not a Microsoft va_list.
+#if defined(SANC_NATIVE_GPU_ABI)
+s32 PS4_SYSV_ABI sceAvPlayerVprintf(const char* format, const void* args) {
+#else
 s32 PS4_SYSV_ABI sceAvPlayerVprintf(const char* format, va_list args) {
+#endif
     LOG_ERROR(Lib_AvPlayer, "(STUBBED) called");
     return ORBIS_OK;
 }
 
+#if defined(SANC_NATIVE_GPU_ABI)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerAddSource, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerAddSourceEx, 3)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerChangeStream, 0)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerClose, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerCurrentTime, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerDisableStream, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerEnableStream, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerGetAudioData, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerGetStreamInfo, 3)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerGetVideoData, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerGetVideoDataEx, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerInit, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerInitEx, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerIsActive, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerJumpToTime, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerPause, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerPostInit, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerResume, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerSetAvSyncMode, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerSetLogCallback, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerSetLooping, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerSetTrickSpeed, 2)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerStart, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerStop, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerStreamCount, 1)
+SANC_GPU_SCALAR(avplayer, sceAvPlayerVprintf, 2)
+#endif
+
 void RegisterLib(Core::Loader::SymbolsResolver* sym) {
-    LIB_FUNCTION("KMcEa+rHsIo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerAddSource);
-    LIB_FUNCTION("x8uvuFOPZhU", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerAddSourceEx);
-    LIB_FUNCTION("buMCiJftcfw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerChangeStream);
-    LIB_FUNCTION("NkJwDzKmIlw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerClose);
-    LIB_FUNCTION("wwM99gjFf1Y", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerCurrentTime);
-    LIB_FUNCTION("BOVKAzRmuTQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerDisableStream);
-    LIB_FUNCTION("ODJK2sn9w4A", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerEnableStream);
-    LIB_FUNCTION("Wnp1OVcrZgk", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetAudioData);
-    LIB_FUNCTION("d8FcbzfAdQw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetStreamInfo);
-    LIB_FUNCTION("o3+RWnHViSg", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetVideoData);
-    LIB_FUNCTION("JdksQu8pNdQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetVideoDataEx);
-    LIB_FUNCTION("aS66RI0gGgo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerInit);
-    LIB_FUNCTION("o9eWRkSL+M4", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerInitEx);
-    LIB_FUNCTION("UbQoYawOsfY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerIsActive);
-    LIB_FUNCTION("XC9wM+xULz8", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerJumpToTime);
-    LIB_FUNCTION("9y5v+fGN4Wk", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerPause);
-    LIB_FUNCTION("HD1YKVU26-M", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerPostInit);
+    SANC_GPU_REGISTER(avplayer, "KMcEa+rHsIo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerAddSource);
+    SANC_GPU_REGISTER(avplayer, "x8uvuFOPZhU", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerAddSourceEx);
+    SANC_GPU_REGISTER(avplayer, "buMCiJftcfw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerChangeStream);
+    SANC_GPU_REGISTER(avplayer, "NkJwDzKmIlw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerClose);
+    SANC_GPU_REGISTER(avplayer, "wwM99gjFf1Y", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerCurrentTime);
+    SANC_GPU_REGISTER(avplayer, "BOVKAzRmuTQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerDisableStream);
+    SANC_GPU_REGISTER(avplayer, "ODJK2sn9w4A", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerEnableStream);
+    SANC_GPU_REGISTER(avplayer, "Wnp1OVcrZgk", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetAudioData);
+    SANC_GPU_REGISTER(avplayer, "d8FcbzfAdQw", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetStreamInfo);
+    SANC_GPU_REGISTER(avplayer, "o3+RWnHViSg", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetVideoData);
+    SANC_GPU_REGISTER(avplayer, "JdksQu8pNdQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerGetVideoDataEx);
+    SANC_GPU_REGISTER(avplayer, "aS66RI0gGgo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerInit);
+    SANC_GPU_REGISTER(avplayer, "o9eWRkSL+M4", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerInitEx);
+    SANC_GPU_REGISTER(avplayer, "UbQoYawOsfY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerIsActive);
+    SANC_GPU_REGISTER(avplayer, "XC9wM+xULz8", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerJumpToTime);
+    SANC_GPU_REGISTER(avplayer, "9y5v+fGN4Wk", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerPause);
+    SANC_GPU_REGISTER(avplayer, "HD1YKVU26-M", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerPostInit);
     // LIB_FUNCTION("agig-iDRrTE", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerPrintf);
-    LIB_FUNCTION("w5moABNwnRY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerResume);
-    LIB_FUNCTION("k-q+xOxdc3E", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetAvSyncMode);
-    LIB_FUNCTION("eBTreZ84JFY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetLogCallback);
-    LIB_FUNCTION("OVths0xGfho", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetLooping);
-    LIB_FUNCTION("av8Z++94rs0", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetTrickSpeed);
-    LIB_FUNCTION("ET4Gr-Uu07s", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStart);
-    LIB_FUNCTION("ZC17w3vB5Lo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStop);
-    LIB_FUNCTION("hdTyRzCXQeQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStreamCount);
-    LIB_FUNCTION("yN7Jhuv8g24", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerVprintf);
+    SANC_GPU_REGISTER(avplayer, "w5moABNwnRY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerResume);
+    SANC_GPU_REGISTER(avplayer, "k-q+xOxdc3E", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetAvSyncMode);
+    SANC_GPU_REGISTER(avplayer, "eBTreZ84JFY", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetLogCallback);
+    SANC_GPU_REGISTER(avplayer, "OVths0xGfho", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetLooping);
+    SANC_GPU_REGISTER(avplayer, "av8Z++94rs0", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerSetTrickSpeed);
+    SANC_GPU_REGISTER(avplayer, "ET4Gr-Uu07s", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStart);
+    SANC_GPU_REGISTER(avplayer, "ZC17w3vB5Lo", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStop);
+    SANC_GPU_REGISTER(avplayer, "hdTyRzCXQeQ", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerStreamCount);
+    SANC_GPU_REGISTER(avplayer, "yN7Jhuv8g24", "libSceAvPlayer", 1, "libSceAvPlayer", sceAvPlayerVprintf);
 };
 
 } // namespace Libraries::AvPlayer

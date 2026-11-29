@@ -14,10 +14,14 @@
 // Define assert-on-result to nothing to instead return the result for our handling.
 #define VULKAN_HPP_ASSERT_ON_RESULT
 
+#if defined(__clang__)
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-value"
+#endif
 #include <vulkan/vulkan.hpp>
+#if defined(__clang__)
 #pragma clang diagnostic pop
+#endif
 
 #define VMA_STATIC_VULKAN_FUNCTIONS 0
 #define VMA_DYNAMIC_VULKAN_FUNCTIONS 1

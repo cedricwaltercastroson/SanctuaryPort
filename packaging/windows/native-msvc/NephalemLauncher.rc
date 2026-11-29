@@ -1,0 +1,4 @@
+#include "NephalemAppIcon.h"
+NEPHALEM_APP_ICON_ID ICON "Nephalem.ico"
+// Embedded original launcher concept artwork; no external runtime assets.
+101 BITMAP "NephalemLauncherBanner.bmp"

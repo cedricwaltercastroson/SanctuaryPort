@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include "common/types.h"
 #include "video_core/renderer_vulkan/movie_bars.h"
 #include "video_core/renderer_vulkan/vk_common.h"
@@ -22,8 +23,17 @@ public:
         u32 padding = 0; // std430: the vec4 below starts at offset 16
         // sanctuary: the part of the input shown; the rest is drawn black (cutscene bars).
         MovieBars::Rect picture = MovieBars::Whole;
+        // GLSL vec4 at byte 32: brightness, gamma, saturation, reserved.
+        float colour_brightness = 1.0f;
+        float colour_gamma = 1.0f;
+        float colour_saturation = 1.0f;
+        float colour_reserved = 0.0f;
     };
-    static_assert(sizeof(Settings) == 32);
+    static_assert(offsetof(Settings, picture) == 16);
+    static_assert(offsetof(Settings, colour_brightness) == 32);
+    static_assert(offsetof(Settings, colour_gamma) == 36);
+    static_assert(offsetof(Settings, colour_saturation) == 40);
+    static_assert(sizeof(Settings) == 48);
 
     void Create(vk::Device device, vk::Format surface_format);
 

@@ -13,6 +13,7 @@ layout (push_constant) uniform settings {
     bool hdr;
     bool srgb_input;
     vec4 picture; // sanctuary: x0, y0, x1, y1 of the part shown; the rest is black (cutscene bars)
+    vec4 colour_adjust; // brightness, gamma, saturation, reserved (offset 32)
 } pp;
 
 const float cutoff = 0.0031308, a = 1.055, b = 0.055, d = 12.92;
@@ -32,6 +33,19 @@ vec3 degamma(vec3 rgb) {
         rgb / d,
         lessThan(rgb, vec3(d * cutoff))
     );
+}
+
+// Operate on the existing SDR display-referred RGB, not temporal history.
+// Preserve black and white endpoints. A rational gain curve lifts midtones
+// without hard-clipping highlights; a higher gamma lifts shadow detail.
+vec3 adjust_colour(vec3 rgb) {
+    if (all(equal(pp.colour_adjust.xyz, vec3(1.0)))) return rgb;
+    rgb = clamp(rgb, 0.0, 1.0);
+    const float gain = pp.colour_adjust.x;
+    rgb = rgb * gain / (1.0 + (gain - 1.0) * rgb);
+    rgb = pow(rgb, vec3(1.0 / pp.colour_adjust.y));
+    const float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    return clamp(mix(vec3(luma), rgb, pp.colour_adjust.z), 0.0, 1.0);
 }
 
 void main() {
@@ -59,6 +73,6 @@ void main() {
         color = color_linear;
     } else {
         if (pp.srgb_input) color_linear.rgb = degamma(color_linear.rgb);
-        color = vec4(gamma(color_linear.rgb), color_linear.a);
+        color = vec4(adjust_colour(gamma(color_linear.rgb)), color_linear.a);
     }
 }

@@ -8,19 +8,53 @@
  * Metadata lives beside the directory so the guest's own files are untouched. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#ifdef SANC_NATIVE_SAVEDATA
+#include "abi/native_module.h"
+#include "abi/import_symbols.h"
+#define SAVEDATA_DEF SANC_MODULE_DEF
+#define SAVEDATA_IMPL(name) sanc_host_savedata_##name
+#define SAVEDATA_ENTRY(name) sanc_guest_savedata_##name
+#define SANC_EXPORT(name, arity) void sanc_guest_savedata_##name(void);
+#include "abi/savedata_exports.inc"
+#undef SANC_EXPORT
+#include "abi/native_filesystem.h"
+#else
+#define SAVEDATA_DEF static ABI
+#define SAVEDATA_IMPL(name) name
+#define SAVEDATA_ENTRY(name) name
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(SANC_NATIVE_SAVEDATA) || !defined(_WIN32)
 #include <pthread.h>
+#endif
 #include <time.h>
+#if !defined(SANC_NATIVE_SAVEDATA) || !defined(_WIN32)
 #include <dirent.h>
+#endif
 #include <errno.h>
 #include <sys/stat.h>
+#if !defined(SANC_NATIVE_SAVEDATA) || !defined(_WIN32)
 #include <unistd.h>
+#endif
 #ifndef _WIN32
 #include <ftw.h>
 #endif
 
+#ifdef _WIN32
+#define SANC_SAVE_STAT struct _stat64
+#define sanc_save_stat _stat64
+#define sanc_save_seek _fseeki64
+#define sanc_save_tell _ftelli64
+#define sanc_save_resize(f,n) _chsize_s(_fileno(f),(int64_t)(n))
+#else
+#define SANC_SAVE_STAT struct stat
+#define sanc_save_stat stat
+#define sanc_save_seek fseeko
+#define sanc_save_tell ftello
+#define sanc_save_resize(f,n) ftruncate(fileno(f),(off_t)(n))
+#endif
 #define ERR_PARAMETER ((int32_t)0x809F0000)
 #define ERR_NOT_INITIALIZED ((int32_t)0x809F0001)
 #define ERR_NOT_MOUNTED ((int32_t)0x809F0004)
@@ -64,7 +98,18 @@ _Static_assert(sizeof(Mount1)==80 && sizeof(Mount2)==64,"OrbisSaveDataMount layo
 _Static_assert(sizeof(MountResult)==64,"OrbisSaveDataMountResult layout");
 _Static_assert(sizeof(SearchCond)==64 && sizeof(SearchResult)==56,"dir name search layouts");
 
+#ifdef SANC_NATIVE_SAVEDATA
+static SancFileLock lock=SANC_FILE_LOCK_INIT;
+#else
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+#define sanc_file_lock pthread_mutex_lock
+#define sanc_file_unlock pthread_mutex_unlock
+typedef DIR SancDirectory;
+typedef struct dirent SancDirEntry;
+#define sanc_opendir opendir
+#define sanc_readdir readdir
+#define sanc_closedir closedir
+#endif
 static int initialized;
 static char title_id[16]="UNKNOWN";
 static struct { int used; char host[700], meta[700]; } slots[SLOTS];
@@ -104,8 +149,8 @@ static int read_param(const char *meta, Param *p) {
     FILE *f=fopen(path,"rb");
     if (!f) return -1;
     size_t n=fread(p,sizeof(*p),1,f); fclose(f);
-    struct stat st;
-    if (!stat(path,&st)) p->mtime=st.st_mtime;
+    SANC_SAVE_STAT st;
+    if (!sanc_save_stat(path,&st)) p->mtime=st.st_mtime;
     return n==1 ? 0 : -1;
 }
 #ifdef _WIN32
@@ -133,8 +178,8 @@ int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size)
     snprintf(out,size,"%s/%s.sce_sys/icon0.png",base,dir);
     return 0;
 }
-static ABI int32_t save_initialize(const void *param) { (void)param; initialized=1; return 0; }
-static ABI int32_t save_terminate(void) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_initialize)(const void *param) { (void)param; initialized=1; return 0; }
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_terminate)(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     initialized=0; return 0;
 }
@@ -146,18 +191,18 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     root(user,title,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
-    struct stat st;
-    int exists=!stat(host,&st) && S_ISDIR(st.st_mode);
+    SANC_SAVE_STAT st;
+    int exists=!sanc_save_stat(host,&st) && S_ISDIR(st.st_mode);
     if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int slot=-1;
     for (int i=0;i<SLOTS;++i) {
-        if (slots[i].used && !strcmp(slots[i].host,host)) { pthread_mutex_unlock(&lock); return ERR_BAD_MOUNTED; }
+        if (slots[i].used && !strcmp(slots[i].host,host)) { sanc_file_unlock(&lock); return ERR_BAD_MOUNTED; }
         if (!slots[i].used && slot<0) slot=i;
     }
-    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_MOUNT_FULL; }
-    if (!exists && (make_dirs(host) || make_dirs(meta))) { pthread_mutex_unlock(&lock); return ERR_INTERNAL; }
+    if (slot<0) { sanc_file_unlock(&lock); return ERR_MOUNT_FULL; }
+    if (!exists && (make_dirs(host) || make_dirs(meta))) { sanc_file_unlock(&lock); return ERR_INTERNAL; }
     if (!exists) { Param empty={0}; write_param(meta,&empty); }
     slots[slot].used=1;
     snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
@@ -169,16 +214,16 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint32
     result->status=exists ? 0 : 1; /* CREATED */
     runtime_file_mount(result->point.data,host);
     ++mounts_done;
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     return 0;
 }
-static ABI int32_t save_mount(const Mount1 *m, MountResult *result) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_mount)(const Mount1 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
     return mount(m->user,m->title ? m->title->data : NULL,m->dir,m->mode,result);
 }
-static ABI int32_t save_mount2(const Mount2 *m, MountResult *result) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_mount2)(const Mount2 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
     return mount(m->user,NULL,m->dir,m->mode,result);
 }
@@ -187,21 +232,21 @@ static int slot_of(const MountPoint *point) {
     int slot=atoi(point->data+9);
     return slot>=0 && slot<SLOTS && slots[slot].used ? slot : -1;
 }
-static ABI int32_t save_no_backup(const void *param) { return param ? ERR_NOT_FOUND : ERR_PARAMETER; }
-static ABI int32_t save_umount(const MountPoint *point) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_no_backup)(const void *param) { return param ? ERR_NOT_FOUND : ERR_PARAMETER; }
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_umount)(const MountPoint *point) {
     if (!initialized) return ERR_NOT_INITIALIZED;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int slot=slot_of(point);
     if (slot>=0) { runtime_file_unmount(point->data); slots[slot].used=0; }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return slot>=0 ? 0 : ERR_NOT_FOUND;
 }
-static ABI int32_t save_set_param(const MountPoint *point, uint32_t type, const void *buffer, uint64_t size) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_set_param)(const MountPoint *point, uint32_t type, const void *buffer, uint64_t size) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!buffer) return ERR_PARAMETER;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int slot=slot_of(point);
-    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_MOUNTED; }
+    if (slot<0) { sanc_file_unlock(&lock); return ERR_NOT_MOUNTED; }
     Param p; read_param(slots[slot].meta,&p);
     switch (type) {
     case 0: if (size<sizeof(Param)) goto bad; memcpy(&p,buffer,sizeof(p)); break;     /* ALL */
@@ -212,21 +257,21 @@ static ABI int32_t save_set_param(const MountPoint *point, uint32_t type, const 
     default: goto bad;
     }
     write_param(slots[slot].meta,&p);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return 0;
 bad:
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return ERR_PARAMETER;
 }
 /* The other half of save_set_param, plus type 5 (modification time, time_t). */
-static ABI int32_t save_get_param(const MountPoint *point, uint32_t type, void *buffer, uint64_t size, uint64_t *got) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_get_param)(const MountPoint *point, uint32_t type, void *buffer, uint64_t size, uint64_t *got) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!buffer || !size) return ERR_PARAMETER;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int slot=slot_of(point);
-    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_MOUNTED; }
+    if (slot<0) { sanc_file_unlock(&lock); return ERR_NOT_MOUNTED; }
     Param p; read_param(slots[slot].meta,&p);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     const void *from;
     uint64_t n;
     switch (type) {
@@ -245,10 +290,10 @@ static ABI int32_t save_get_param(const MountPoint *point, uint32_t type, void *
     if (got) *got=n;
     return 0;
 }
-static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_icon)(const MountPoint *point, const Icon *icon) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!icon || !icon->buffer) return ERR_PARAMETER;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int slot=slot_of(point);
     int32_t r=ERR_NOT_MOUNTED;
     if (slot>=0) {
@@ -257,18 +302,18 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
         r=f && fwrite(icon->buffer,1,icon->data_size,f)==icon->data_size ? 0 : ERR_INTERNAL;
         if (f) fclose(f);
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return r;
 }
-static ABI int32_t save_delete(const Delete *d) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_delete)(const Delete *d) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!d || !d->dir || !valid_name(d->dir->data,sizeof(d->dir->data))) return ERR_PARAMETER;
     char base[600], host[640], meta[680];
     root(d->user,d->title ? d->title->data : NULL,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,d->dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,d->dir->data);
-    struct stat st;
-    if (stat(host,&st)) return ERR_NOT_FOUND;
+    SANC_SAVE_STAT st;
+    if (sanc_save_stat(host,&st)) return ERR_NOT_FOUND;
     remove_tree(host);
     remove_tree(meta);
     printf("Runtime: save data '%s' deleted\n",d->dir->data);
@@ -289,14 +334,14 @@ static int compare(const void *a, const void *b) {
           : strcmp(x->name,y->name);
     return sort_order ? -c : c;
 }
-static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(save_search)(const SearchCond *cond, SearchResult *result) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!cond || !result) return ERR_PARAMETER;
     char base[600];
     root(cond->user,cond->title ? cond->title->data : NULL,base,sizeof(base));
     Entry *entries=NULL; size_t count=0, capacity=0;
-    DIR *d=opendir(base);
-    for (struct dirent *e; d && (e=readdir(d));) {
+    SancDirectory *d=sanc_opendir(base);
+    for (SancDirEntry *e; d && (e=sanc_readdir(d));) {
         size_t n=strlen(e->d_name);
         if (e->d_name[0]=='.' || n>=32 || (n>8 && !strcmp(e->d_name+n-8,".sce_sys"))) continue;
         if (cond->dir && cond->dir->data[0] && !like(e->d_name,cond->dir->data)) continue;
@@ -306,7 +351,7 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
         read_param(meta,&entries[count].param);
         ++count;
     }
-    if (d) closedir(d);
+    if (d) sanc_closedir(d);
     sort_key=cond->key; sort_order=cond->order;
     if (count) qsort(entries,count,sizeof(*entries),compare);
     result->hits=(uint32_t)count;
@@ -321,61 +366,72 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
     return 0;
 }
 /* SaveDataMemory: one fixed-size blob per user/title. */
-static ABI int32_t memory_setup(int32_t user, uint64_t size, const Param *param) {
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(memory_setup)(int32_t user, uint64_t size, const Param *param) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!size) return ERR_PARAMETER;
     char base[600], dir[640];
     root(user,NULL,base,sizeof(base));
     snprintf(dir,sizeof(dir),"%s.memory",base);
     if (make_dirs(dir)) return ERR_INTERNAL;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     snprintf(memory_path,sizeof(memory_path),"%s/memory.dat",dir);
     FILE *f=fopen(memory_path,"r+b");
     if (!f) f=fopen(memory_path,"w+b");
     int32_t r=ERR_INTERNAL;
     if (f) {
-        fseek(f,0,SEEK_END);
-        if ((uint64_t)ftell(f)<size && ftruncate(fileno(f),(off_t)size)) goto done;
+        if (size>INT64_MAX || sanc_save_seek(f,0,SEEK_END)) goto done;
+        int64_t existing=sanc_save_tell(f);
+        if (existing<0 || ((uint64_t)existing<size && sanc_save_resize(f,size))) goto done;
         memory_size=size; r=0;
     done:
         fclose(f);
     }
     if (!r && param) write_param(dir,param);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     if (!r) printf("Runtime: save data memory ready (%llu bytes)\n",(unsigned long long)size);
     return r;
 }
 static int32_t memory_io(void *buffer, uint64_t size, int64_t offset, int write) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!buffer || offset<0) return ERR_PARAMETER;
-    pthread_mutex_lock(&lock);
-    if (!memory_size) { pthread_mutex_unlock(&lock); return ERR_MEMORY_NOT_READY; }
-    if ((uint64_t)offset+size>memory_size) { pthread_mutex_unlock(&lock); return ERR_PARAMETER; }
+    sanc_file_lock(&lock);
+    if (!memory_size) { sanc_file_unlock(&lock); return ERR_MEMORY_NOT_READY; }
+    if ((uint64_t)offset>memory_size || size>memory_size-(uint64_t)offset) { sanc_file_unlock(&lock); return ERR_PARAMETER; }
     FILE *f=fopen(memory_path,"r+b");
     int32_t r=ERR_INTERNAL;
-    if (f && !fseek(f,offset,SEEK_SET) &&
+    if (f && !sanc_save_seek(f,offset,SEEK_SET) &&
         (write ? fwrite(buffer,1,size,f) : fread(buffer,1,size,f))==size) r=0;
     if (f) fclose(f);
     if (!r && write) ++memory_writes;
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return r;
 }
-static ABI int32_t memory_get(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,0); }
-static ABI int32_t memory_set(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,1); }
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(memory_get)(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,0); }
+SAVEDATA_DEF int32_t SAVEDATA_IMPL(memory_set)(int32_t user, void *buffer, uint64_t size, int64_t offset) { (void)user; return memory_io(buffer,size,offset,1); }
 
 static const RuntimeExport exports[]={
-    {"sceSaveDataInitialize",save_initialize}, {"sceSaveDataInitialize2",save_initialize},
-    {"sceSaveDataInitialize3",save_initialize}, {"sceSaveDataTerminate",save_terminate},
-    {"sceSaveDataMount",save_mount}, {"sceSaveDataMount2",save_mount2}, {"sceSaveDataUmount",save_umount},
+    {"sceSaveDataInitialize",SAVEDATA_ENTRY(save_initialize)}, {"sceSaveDataInitialize2",SAVEDATA_ENTRY(save_initialize)},
+    {"sceSaveDataInitialize3",SAVEDATA_ENTRY(save_initialize)}, {"sceSaveDataTerminate",SAVEDATA_ENTRY(save_terminate)},
+    {"sceSaveDataMount",SAVEDATA_ENTRY(save_mount)}, {"sceSaveDataMount2",SAVEDATA_ENTRY(save_mount2)}, {"sceSaveDataUmount",SAVEDATA_ENTRY(save_umount)},
     /* No backup copies are kept (saves are written straight to disk): unmount normally, and
      * there is never a backup to check or restore. */
-    {"sceSaveDataUmountWithBackup",save_umount},
-    {"sceSaveDataCheckBackupData",save_no_backup}, {"sceSaveDataRestoreBackupData",save_no_backup},
-    {"sceSaveDataSetParam",save_set_param}, {"sceSaveDataGetParam",save_get_param}, {"sceSaveDataSaveIcon",save_icon}, {"sceSaveDataDelete",save_delete},
-    {"sceSaveDataDirNameSearch",save_search},
-    {"sceSaveDataSetupSaveDataMemory",memory_setup}, {"sceSaveDataGetSaveDataMemory",memory_get},
-    {"sceSaveDataSetSaveDataMemory",memory_set},
+    {"sceSaveDataUmountWithBackup",SAVEDATA_ENTRY(save_umount)},
+    {"sceSaveDataCheckBackupData",SAVEDATA_ENTRY(save_no_backup)}, {"sceSaveDataRestoreBackupData",SAVEDATA_ENTRY(save_no_backup)},
+    {"sceSaveDataSetParam",SAVEDATA_ENTRY(save_set_param)}, {"sceSaveDataGetParam",SAVEDATA_ENTRY(save_get_param)}, {"sceSaveDataSaveIcon",SAVEDATA_ENTRY(save_icon)}, {"sceSaveDataDelete",SAVEDATA_ENTRY(save_delete)},
+    {"sceSaveDataDirNameSearch",SAVEDATA_ENTRY(save_search)},
+    {"sceSaveDataSetupSaveDataMemory",SAVEDATA_ENTRY(memory_setup)}, {"sceSaveDataGetSaveDataMemory",SAVEDATA_ENTRY(memory_get)},
+    {"sceSaveDataSetSaveDataMemory",SAVEDATA_ENTRY(memory_set)},
 };
-uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
+uintptr_t runtime_savedata_resolve(const char *name) {
+#ifdef SANC_NATIVE_SAVEDATA
+    const char *symbol=sanc_import_symbol(name);
+    if (!symbol) return 0;
+    for (size_t i=0;i<sizeof(exports)/sizeof(*exports);++i)
+        if (!strcmp(symbol,exports[i].name)) return (uintptr_t)exports[i].function;
+    return 0;
+#else
+    return RUNTIME_LOOKUP(exports,name);
+#endif
+ }
 void runtime_savedata_report(void) { printf("Runtime: save data mounts=%zu, memory writes=%zu\n",mounts_done,memory_writes); }
 

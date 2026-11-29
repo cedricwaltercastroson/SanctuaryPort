@@ -464,6 +464,38 @@ s32 PS4_SYSV_ABI sceVideoOutSetWindowModeMargins(s32 handle, s32 top, s32 bottom
     return ORBIS_OK;
 }
 
+#if defined(SANC_NATIVE_GPU_ABI)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetFlipStatus, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutSubmitFlip, 4)
+SANC_GPU_SCALAR(videoout, sceVideoOutRegisterBuffers, 5)
+SANC_GPU_SCALAR(videoout, sceVideoOutAddFlipEvent, 3)
+SANC_GPU_SCALAR(videoout, sceVideoOutAddVblankEvent, 3)
+SANC_GPU_SCALAR(videoout, sceVideoOutSetFlipRate, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutSetBufferAttribute, 7)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetResolutionStatus, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutOpen, 4)
+SANC_GPU_SCALAR(videoout, sceVideoOutIsFlipPending, 1)
+SANC_GPU_SCALAR(videoout, sceVideoOutUnregisterBuffers, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetBufferLabelAddress, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutClose, 1)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetVblankStatus, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetDeviceCapabilityInfo, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutWaitVblank, 1)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetEventId, 1)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetEventData, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutGetEventCount, 1)
+SANC_GPU_MIXED(videoout, sceVideoOutColorSettingsSetGamma, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutAdjustColor, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutDeleteFlipEvent, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutDeleteVblankEvent, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutModeSetAny_, 2)
+SANC_GPU_SCALAR(videoout, sceVideoOutConfigureOutputMode_, 6)
+SANC_GPU_SCALAR(videoout, sceVideoOutSetWindowModeMargins, 3)
+SANC_GPU_SCALAR(videoout, sceVideoOutSubmitChangeBufferAttribute, 3)
+#undef LIB_FUNCTION
+#define LIB_FUNCTION(nid, lib, ver, mod, fn) SANC_GPU_REGISTER(videoout, nid, lib, ver, mod, fn)
+#endif
+
 void RegisterLib(Core::Loader::SymbolsResolver* sym) {
     driver = std::make_unique<VideoOutDriver>(EmulatorSettings.GetInternalScreenWidth(),
                                               EmulatorSettings.GetInternalScreenHeight());

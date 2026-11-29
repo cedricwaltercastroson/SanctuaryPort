@@ -55,6 +55,9 @@ private:
     std::string text, text_prompt, base_title;
     void UpdateTextTitle();
     SDL_Window* window{};
+    // Owned Win32 resource handles, kept until after the SDL window is destroyed.
+    void* native_icon_large{};
+    void* native_icon_small{};
     WindowSystemInfo window_info{};
 };
 

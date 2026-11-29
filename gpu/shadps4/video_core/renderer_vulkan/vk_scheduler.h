@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "native_gpu_compiler.h"
 #include <atomic>
 #include <chrono>
 #include <cstring>
@@ -640,8 +641,8 @@ private:
     /// transfers instead of stalling on each (RecordPrefetch).
     void PrefetchAhead() const {
         if (!SanctuaryToggle::Disabled(SanctuaryToggle::RecordPrefetch)) {
-            __builtin_prefetch(storage + used + 384, 1, 3);
-            __builtin_prefetch(storage + used + 448, 1, 3);
+            SANC_GPU_PREFETCH_WRITE(storage + used + 384);
+            SANC_GPU_PREFETCH_WRITE(storage + used + 448);
         }
     }
 
@@ -742,7 +743,7 @@ public:
             SyncRecording();
             direct_mode = true;
             direct_recordings.fetch_add(1, std::memory_order_relaxed);
-            TraceDirectRecording(__builtin_return_address(0));
+            TraceDirectRecording(SANC_GPU_RETURN_ADDRESS());
         }
         return current_cmdbuf;
     }

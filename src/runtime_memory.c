@@ -8,16 +8,35 @@
  * encode 40-bit addresses, so host-default 0x7f... addresses would not fit. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#ifdef SANC_NATIVE_MEMORY
+#include "abi/native_module.h"
+#include "abi/import_symbols.h"
+#define MEM_DEF SANC_MODULE_DEF
+#define MEM_IMPL(name) sanc_host_vmem_##name
+#define MEM_ENTRY(name) sanc_guest_vmem_##name
+#define SANC_EXPORT(name, arity) void sanc_guest_vmem_##name(void);
+#include "abi/vmem_exports.inc"
+#undef SANC_EXPORT
+#else
+#define MEM_DEF static ABI
+#define MEM_IMPL(name) name
+#define MEM_ENTRY(name) name
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <inttypes.h>
 #include <limits.h>
+#if !defined(SANC_NATIVE_MEMORY) || !defined(_WIN32)
 #include <pthread.h>
+#endif
 #include <time.h>
 #include <errno.h>
 #ifdef _WIN32
 #include <windows.h>
+#ifdef SANC_NATIVE_MEMORY
+#include <process.h>
+#endif
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -71,6 +90,35 @@ _Static_assert(sizeof(BatchEntry)==32,"PS4 batch map entry layout");
  * under the lock may write guest memory, and a GPU-tracked page then faults into
  * runtime_memory_gpu_protect on the same thread. Readers nest because glibc's
  * default rwlock prefers readers; a thread holding it exclusively skips relocking. */
+#if defined(SANC_NATIVE_MEMORY) && defined(_WIN32)
+static SRWLOCK lock=SRWLOCK_INIT;
+#define VMEM_TLS __declspec(thread)
+static VMEM_TLS unsigned exclusive_depth, shared_depth;
+/* Keep cache generation and statistics atomic; Windows x64 size_t is 64 bits. */
+static uint64_t table_generation;
+static uint64_t vmem_load64(const uint64_t *p) {
+    return (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)p,0,0);
+}
+static void vmem_store64(uint64_t *p,uint64_t n) { InterlockedExchange64((volatile LONG64 *)p,(LONG64)n); }
+static void vmem_inc64(void *p) { InterlockedIncrement64((volatile LONG64 *)p); }
+#define VMEM_LOAD(p) vmem_load64(p)
+#define VMEM_STORE(p,n) vmem_store64(p,n)
+#define VMEM_INC(p) vmem_inc64(p)
+static void write_lock(void) {
+    if (!exclusive_depth++) { AcquireSRWLockExclusive(&lock); VMEM_INC(&table_generation); }
+}
+static void write_unlock(void) {
+    if (!--exclusive_depth) { VMEM_INC(&table_generation); ReleaseSRWLockExclusive(&lock); }
+}
+/* SRW locks cannot recursively acquire shared ownership when a writer waits.
+ * Track the nesting ourselves, retaining the original recursive reader contract. */
+static void read_lock(void) { if (!exclusive_depth && !shared_depth++) AcquireSRWLockShared(&lock); }
+static void read_unlock(void) { if (!exclusive_depth && !--shared_depth) ReleaseSRWLockShared(&lock); }
+#else
+#define VMEM_TLS __thread
+#define VMEM_LOAD(p) __atomic_load_n(p,__ATOMIC_ACQUIRE)
+#define VMEM_STORE(p,n) __atomic_store_n(p,n,__ATOMIC_RELEASE)
+#define VMEM_INC(p) __atomic_add_fetch(p,1,__ATOMIC_RELAXED)
 static pthread_rwlock_t lock=PTHREAD_RWLOCK_INITIALIZER;
 static __thread unsigned exclusive_depth;
 /* Odd while a writer holds the lock; readers' region caches are valid for one even value. */
@@ -83,6 +131,7 @@ static void write_unlock(void) {
 }
 static void read_lock(void) { if (!exclusive_depth) pthread_rwlock_rdlock(&lock); }
 static void read_unlock(void) { if (!exclusive_depth) pthread_rwlock_unlock(&lock); }
+#endif
 static Block blocks[LIMIT];
 static Vma *vmas; static size_t vma_count, vma_capacity;
 #ifndef _WIN32
@@ -151,7 +200,7 @@ void runtime_memory_reserve(void) {
     if (!VirtualAlloc2(NULL,(void *)SYSTEM_MIN,LOW_MIN-SYSTEM_MIN,MEM_RESERVE|MEM_RESERVE_PLACEHOLDER,PAGE_NOACCESS,NULL,0))
         win_fail("reserving the PS4 system-managed range",SYSTEM_MIN,LOW_MIN-SYSTEM_MIN);
     if (!VirtualAlloc2(NULL,(void *)USER_MIN,USER_MAX-USER_MIN,MEM_RESERVE|MEM_RESERVE_PLACEHOLDER,PAGE_NOACCESS,NULL,0))
-        win_fail("reserving the PS4 address range (link with --disable-high-entropy-va)",USER_MIN,USER_MAX-USER_MIN);
+        win_fail("reserving the PS4 address range (link without high-entropy VA)",USER_MIN,USER_MAX-USER_MIN);
     region_insert(0,(HostRegion){SYSTEM_MIN,LOW_MIN,0,0});
     region_insert(1,(HostRegion){USER_MIN,USER_MAX,0,0});
 }
@@ -422,14 +471,14 @@ static int direct_range_allocated(uint64_t phys, uint64_t size) {
     return 1;
 }
 
-static ABI uint64_t direct_size(void) { return POOL_SIZE; }
+MEM_DEF uint64_t MEM_IMPL(direct_size)(void) { return POOL_SIZE; }
 uint64_t runtime_memory_flexible_available(void) {
     read_lock();
     uint64_t used=flexible_bytes;
     read_unlock();
     return used<FLEXIBLE_SIZE ? FLEXIBLE_SIZE-used : 0;
 }
-static ABI int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
+MEM_DEF int32_t MEM_IMPL(direct_allocate)(int64_t low, int64_t high, uint64_t size,
                                   uint64_t alignment, int type, int64_t *out) {
     if (!alignment) alignment = PAGE;
     if (!out || low < 0 || high < 0 || !size || size % PAGE || !valid_alignment(alignment) || type < 0 || type > 10)
@@ -463,7 +512,7 @@ static int by_start(const void *a, const void *b) {
     return x<y ? -1 : x>y;
 }
 /* The largest free aligned direct-memory range in [low,high): its start and size. */
-static ABI int32_t direct_available(int64_t low, int64_t high, uint64_t alignment, int64_t *start_out, uint64_t *size_out) {
+MEM_DEF int32_t MEM_IMPL(direct_available)(int64_t low, int64_t high, uint64_t alignment, int64_t *start_out, uint64_t *size_out) {
     if (!alignment) alignment = PAGE;
     if (!start_out || !size_out || low < 0 || high <= low || !valid_alignment(alignment)) return INVALID;
     uint64_t end = (uint64_t)high < POOL_SIZE ? (uint64_t)high : POOL_SIZE;
@@ -493,7 +542,7 @@ static int32_t map_direct_locked(void **out, uint64_t size, int prot, int flags,
     if (!result) ++maps;
     return result;
 }
-static ABI int32_t direct_map(void **out, uint64_t size, int prot, int flags, int64_t physical, uint64_t alignment) {
+MEM_DEF int32_t MEM_IMPL(direct_map)(void **out, uint64_t size, int prot, int flags, int64_t physical, uint64_t alignment) {
     write_lock();
     int32_t result=map_direct_locked(out,size,prot,flags,physical,alignment);
     write_unlock();
@@ -501,9 +550,9 @@ static ABI int32_t direct_map(void **out, uint64_t size, int prot, int flags, in
     if (!result) printf("Runtime: mapped direct memory %p, size=%" PRIu64 ", prot=0x%x\n", *out, size, prot);
     return result;
 }
-static ABI int32_t direct_map_named(void **out, uint64_t size, int prot, int flags, int64_t physical,
+MEM_DEF int32_t MEM_IMPL(direct_map_named)(void **out, uint64_t size, int prot, int flags, int64_t physical,
                                     uint64_t alignment, const char *name) {
-    (void)name; return direct_map(out,size,prot,flags,physical,alignment);
+    (void)name; return MEM_IMPL(direct_map)(out,size,prot,flags,physical,alignment);
 }
 static int32_t unmap_locked(uintptr_t start, uint64_t size) {
     if (start%PAGE || !size) return INVALID;
@@ -520,7 +569,7 @@ static int32_t unmap_locked(uintptr_t start, uint64_t size) {
     drop_range(start,end);
     return 0;
 }
-static ABI int32_t direct_unmap(void *address, uint64_t size) {
+MEM_DEF int32_t MEM_IMPL(direct_unmap)(void *address, uint64_t size) {
     /* The GPU forgets the range before it disappears (as shadPS4's early GPU unmap). */
     if (hook_unmap && !((uintptr_t)address%PAGE) && size) hook_unmap((uintptr_t)address,align_up(size,PAGE));
     write_lock();
@@ -530,7 +579,7 @@ static ABI int32_t direct_unmap(void *address, uint64_t size) {
     write_unlock();
     return result;
 }
-static ABI int32_t direct_release(uint64_t start, uint64_t size) {
+MEM_DEF int32_t MEM_IMPL(direct_release)(uint64_t start, uint64_t size) {
     if (start % PAGE || size % PAGE) return INVALID;
     if (!size) return 0;
     write_lock();
@@ -572,7 +621,7 @@ static int32_t map_flexible_locked(void **inout, uint64_t size, int prot, int fl
     if (result) flex_free(phys,size); else ++flexible_maps;
     return result;
 }
-static ABI int32_t map_flexible(void **inout, uint64_t size, int prot, int flags) {
+MEM_DEF int32_t MEM_IMPL(map_flexible)(void **inout, uint64_t size, int prot, int flags) {
     write_lock();
     int32_t result=map_flexible_locked(inout,size,prot,flags);
     write_unlock();
@@ -582,21 +631,21 @@ static ABI int32_t map_flexible(void **inout, uint64_t size, int prot, int flags
                  size, (unsigned)result, flexible_bytes);
     return result;
 }
-static ABI int32_t map_flexible_named(void **inout, uint64_t size, int prot, int flags, const char *name) {
-    (void)name; return map_flexible(inout,size,prot,flags);
+MEM_DEF int32_t MEM_IMPL(map_flexible_named)(void **inout, uint64_t size, int prot, int flags, const char *name) {
+    (void)name; return MEM_IMPL(map_flexible)(inout,size,prot,flags);
 }
-static ABI int32_t release_flexible(void *address, uint64_t size) { return direct_unmap(address,size); }
+MEM_DEF int32_t MEM_IMPL(release_flexible)(void *address, uint64_t size) { return MEM_IMPL(direct_unmap)(address,size); }
 /* POSIX mmap as libc uses it: anonymous memory from the flexible pool. File mappings fail with
  * ENODEV (no guest file descriptor can be mapped). */
-static ABI void *posix_mmap(void *address, uint64_t size, int prot, int flags, int fd, int64_t offset) {
+MEM_DEF void *MEM_IMPL(posix_mmap)(void *address, uint64_t size, int prot, int flags, int fd, int64_t offset) {
     if (!(flags & 0x1000) || fd!=-1 || offset) { *runtime_errno()=19; return (void *)-1; }
     void *out=address;
-    int32_t r=map_flexible(&out,(size+PAGE-1)&~(PAGE-1),prot,flags & 0x10);
+    int32_t r=MEM_IMPL(map_flexible)(&out,(size+PAGE-1)&~(PAGE-1),prot,flags & 0x10);
     if (r) { *runtime_errno()=12; return (void *)-1; }
     return out;
 }
-static ABI int32_t posix_msync(void *address, uint64_t size, int flags) { (void)address; (void)size; (void)flags; return 0; }
-static ABI int32_t reserve_range(void **inout, uint64_t size, int flags, uint64_t alignment) {
+MEM_DEF int32_t MEM_IMPL(posix_msync)(void *address, uint64_t size, int flags) { (void)address; (void)size; (void)flags; return 0; }
+MEM_DEF int32_t MEM_IMPL(reserve_range)(void **inout, uint64_t size, int flags, uint64_t alignment) {
     if (!alignment) alignment=PAGE;
     if (!inout || !size || size%PAGE || !valid_alignment(alignment)) return INVALID;
     write_lock();
@@ -620,14 +669,14 @@ static int32_t protect_locked(uintptr_t start, uint64_t size, int prot, int type
     ++protects;
     return 0;
 }
-static ABI int32_t kernel_mprotect(const void *address, uint64_t size, int prot) {
+MEM_DEF int32_t MEM_IMPL(kernel_mprotect)(const void *address, uint64_t size, int prot) {
     write_lock();
     int32_t result=protect_locked((uintptr_t)address,size,prot,-1);
     write_unlock();
     flush_hooks();
     return result;
 }
-static ABI int32_t query_protection(void *address, void **start, void **end, uint32_t *prot) {
+MEM_DEF int32_t MEM_IMPL(query_protection)(void *address, void **start, void **end, uint32_t *prot) {
     read_lock();
     size_t i=vma_index((uintptr_t)address);
     if (i==vma_count || vmas[i].start>(uintptr_t)address || vmas[i].kind==KIND_RESERVED) {
@@ -640,11 +689,11 @@ static ABI int32_t query_protection(void *address, void **start, void **end, uin
     if (start) *start=(void *)vmas[first].start;
     if (end) *end=(void *)vmas[last].end;
     if (prot) *prot=(uint32_t)vmas[i].prot;
-    __atomic_add_fetch(&queries,1,__ATOMIC_RELAXED);
+    VMEM_INC(&queries);
     read_unlock();
     return 0;
 }
-static ABI int32_t virtual_query(const void *address, int flags, VirtualQueryInfo *info, uint64_t info_size) {
+MEM_DEF int32_t MEM_IMPL(virtual_query)(const void *address, int flags, VirtualQueryInfo *info, uint64_t info_size) {
     if (!info || info_size!=sizeof(*info)) return INVALID;
     read_lock();
     size_t i=vma_index((uintptr_t)address);
@@ -656,11 +705,11 @@ static ABI int32_t virtual_query(const void *address, int flags, VirtualQueryInf
     info->protection=v.prot; info->memory_type=v.type;
     info->flags=(v.kind==KIND_FLEXIBLE ? 1u : 0) | (v.kind==KIND_DIRECT ? 2u : 0) | (v.kind!=KIND_RESERVED ? 16u : 0);
     strcpy(info->name, v.kind==KIND_RESERVED ? "reserved" : v.kind==KIND_DIRECT ? "direct" : "flexible");
-    __atomic_add_fetch(&queries,1,__ATOMIC_RELAXED);
+    VMEM_INC(&queries);
     read_unlock();
     return 0;
 }
-static ABI int32_t direct_memory_type(uint64_t phys, int *type, void **start, void **end) {
+MEM_DEF int32_t MEM_IMPL(direct_memory_type)(uint64_t phys, int *type, void **start, void **end) {
     read_lock();
     for (int i=0;i<LIMIT;++i) if (blocks[i].used && phys>=blocks[i].start && phys-blocks[i].start<blocks[i].size) {
         if (type) *type=blocks[i].type;
@@ -671,7 +720,7 @@ static ABI int32_t direct_memory_type(uint64_t phys, int *type, void **start, vo
     read_unlock();
     return ACCESS;
 }
-static ABI int32_t batch_map2(BatchEntry *entries, int count, int *processed, int flags) {
+MEM_DEF int32_t MEM_IMPL(batch_map2)(BatchEntry *entries, int count, int *processed, int flags) {
     if (!entries || count<0) return INVALID;
     int32_t result=0; int done=0;
     write_lock();
@@ -692,29 +741,40 @@ static ABI int32_t batch_map2(BatchEntry *entries, int count, int *processed, in
     if (processed) *processed=done;
     return result;
 }
-static ABI int32_t batch_map(BatchEntry *entries, int count, int *processed) {
-    return batch_map2(entries,count,processed,MAP_FIXED_FLAG);
+MEM_DEF int32_t MEM_IMPL(batch_map)(BatchEntry *entries, int count, int *processed) {
+    return MEM_IMPL(batch_map2)(entries,count,processed,MAP_FIXED_FLAG);
 }
 static const RuntimeExport exports[]={
-    {"mmap",posix_mmap}, {"msync",posix_msync},
-    {"sceKernelGetDirectMemorySize",direct_size}, {"sceKernelAllocateDirectMemory",direct_allocate},
-    {"sceKernelAvailableDirectMemorySize",direct_available},
-    {"sceKernelMapDirectMemory",direct_map}, {"sceKernelMapNamedDirectMemory",direct_map_named},
-    {"sceKernelReleaseDirectMemory",direct_release}, {"sceKernelMunmap",direct_unmap}, {"munmap",direct_unmap},
-    {"sceKernelMapFlexibleMemory",map_flexible}, {"sceKernelMapNamedFlexibleMemory",map_flexible_named},
-    {"sceKernelReleaseFlexibleMemory",release_flexible}, {"sceKernelReserveVirtualRange",reserve_range},
-    {"sceKernelMprotect",kernel_mprotect}, {"sceKernelQueryMemoryProtection",query_protection},
-    {"sceKernelVirtualQuery",virtual_query}, {"sceKernelGetDirectMemoryType",direct_memory_type},
-    {"sceKernelBatchMap",batch_map}, {"sceKernelBatchMap2",batch_map2},
+    {"mmap",MEM_ENTRY(posix_mmap)}, {"msync",MEM_ENTRY(posix_msync)},
+    {"sceKernelGetDirectMemorySize",MEM_ENTRY(direct_size)}, {"sceKernelAllocateDirectMemory",MEM_ENTRY(direct_allocate)},
+    {"sceKernelAvailableDirectMemorySize",MEM_ENTRY(direct_available)},
+    {"sceKernelMapDirectMemory",MEM_ENTRY(direct_map)}, {"sceKernelMapNamedDirectMemory",MEM_ENTRY(direct_map_named)},
+    {"sceKernelReleaseDirectMemory",MEM_ENTRY(direct_release)}, {"sceKernelMunmap",MEM_ENTRY(direct_unmap)}, {"munmap",MEM_ENTRY(direct_unmap)},
+    {"sceKernelMapFlexibleMemory",MEM_ENTRY(map_flexible)}, {"sceKernelMapNamedFlexibleMemory",MEM_ENTRY(map_flexible_named)},
+    {"sceKernelReleaseFlexibleMemory",MEM_ENTRY(release_flexible)}, {"sceKernelReserveVirtualRange",MEM_ENTRY(reserve_range)},
+    {"sceKernelMprotect",MEM_ENTRY(kernel_mprotect)}, {"sceKernelQueryMemoryProtection",MEM_ENTRY(query_protection)},
+    {"sceKernelVirtualQuery",MEM_ENTRY(virtual_query)}, {"sceKernelGetDirectMemoryType",MEM_ENTRY(direct_memory_type)},
+    {"sceKernelBatchMap",MEM_ENTRY(batch_map)}, {"sceKernelBatchMap2",MEM_ENTRY(batch_map2)},
 };
 uintptr_t runtime_memory_resolve(const char *name) {
+#ifdef SANC_NATIVE_MEMORY
+    if (!name) return 0;
+#endif
     /* Direct-memory NIDs are exercised by test_runtime.c before names are loaded. */
-    if (!strcmp(name, "pO96TwzOm5E#libkernel")) return (uintptr_t)direct_size;
-    if (!strcmp(name, "rTXw65xmLIA#libkernel")) return (uintptr_t)direct_allocate;
-    if (!strcmp(name, "L-Q3LEjIbgA#libkernel")) return (uintptr_t)direct_map;
-    if (!strcmp(name, "MBuItvba6z8#libkernel")) return (uintptr_t)direct_release;
-    if (!strcmp(name, "cQke9UuBQOk#libkernel")) return (uintptr_t)direct_unmap;
+    if (!strcmp(name, "pO96TwzOm5E#libkernel")) return (uintptr_t)MEM_ENTRY(direct_size);
+    if (!strcmp(name, "rTXw65xmLIA#libkernel")) return (uintptr_t)MEM_ENTRY(direct_allocate);
+    if (!strcmp(name, "L-Q3LEjIbgA#libkernel")) return (uintptr_t)MEM_ENTRY(direct_map);
+    if (!strcmp(name, "MBuItvba6z8#libkernel")) return (uintptr_t)MEM_ENTRY(direct_release);
+    if (!strcmp(name, "cQke9UuBQOk#libkernel")) return (uintptr_t)MEM_ENTRY(direct_unmap);
+#ifdef SANC_NATIVE_MEMORY
+    const char *symbol=sanc_import_symbol(name);
+    if (!symbol) return 0;
+    for (size_t i=0;i<sizeof(exports)/sizeof(*exports);++i)
+        if (!strcmp(symbol,exports[i].name)) return (uintptr_t)exports[i].function;
+    return 0;
+#else
     return RUNTIME_LOOKUP(exports,name);
+#endif
 }
 static uintptr_t low_next=LOW_MIN;
 void *runtime_low_map(size_t size, int prot) {
@@ -759,14 +819,18 @@ void *runtime_low_map(size_t size, int prot) {
 uint64_t runtime_disabled_optimizations;
 /* Speculative readers of guest memory (GPU draw-preparation workers) register a recovery
  * point: a fault on that thread jumps back to it instead of terminating (probe.c). */
-__thread sigjmp_buf *runtime_fault_recover;
+VMEM_TLS sigjmp_buf *runtime_fault_recover;
+#if defined(SANC_NATIVE_MEMORY) && defined(_WIN32)
+static unsigned __stdcall toggle_watcher(void *path) {
+#else
 static void *toggle_watcher(void *path) {
+#endif
     for (unsigned long long last=ULLONG_MAX;;) {
         FILE *f=fopen(path,"r");
         unsigned long long value=0;
         if (f) { if (fscanf(f,"%llu",&value)!=1) value=0; fclose(f); }
         if (value!=last) {
-            __atomic_store_n(&runtime_disabled_optimizations,(uint64_t)value,__ATOMIC_RELEASE);
+            VMEM_STORE(&runtime_disabled_optimizations,(uint64_t)value);
             printf("Runtime: disabled optimizations mask=%llu\n",value);
             last=value;
         }
@@ -776,18 +840,28 @@ static void *toggle_watcher(void *path) {
         struct timespec t={0,250000000}; nanosleep(&t,NULL);
 #endif
     }
+#if defined(SANC_NATIVE_MEMORY) && defined(_WIN32)
+    return 0;
+#else
     return NULL;
+#endif
 }
 void runtime_memory_set_gpu_hooks(GpuRange map, GpuRange unmap, GpuRange invalidate) {
     /* SANCTUARY_DISABLED_OPTIMIZATIONS: the mask at start (game profiles); a toggle file replaces it. */
     const char *disabled=getenv("SANCTUARY_DISABLED_OPTIMIZATIONS");
     if (disabled && *disabled) {
-        __atomic_store_n(&runtime_disabled_optimizations,(uint64_t)strtoull(disabled,NULL,0),__ATOMIC_RELEASE);
+        VMEM_STORE(&runtime_disabled_optimizations,(uint64_t)strtoull(disabled,NULL,0));
         printf("Runtime: disabled optimizations mask=%s (game profile)\n",disabled);
     }
     const char *toggles=getenv("SANCTUARY_TOGGLE_FILE");
+#if defined(SANC_NATIVE_MEMORY) && defined(_WIN32)
+    static HANDLE watcher;
+    /* Called at renderer initialisation; lifetime is the process's lifetime. */
+    if (toggles && !watcher) watcher=(HANDLE)_beginthreadex(NULL,0,toggle_watcher,(void *)toggles,0,NULL);
+#else
     static pthread_t watcher;
     if (toggles && !watcher) pthread_create(&watcher,NULL,toggle_watcher,(void *)toggles);
+#endif
     write_lock();
     hook_map=map; hook_unmap=unmap; hook_invalidate=invalidate;
     for (size_t i=0;i<vma_count;++i) if (vmas[i].kind!=KIND_RESERVED) queue_hook(HOOK_MAP,vmas[i].start,vmas[i].end-vmas[i].start);
@@ -811,10 +885,10 @@ int runtime_memory_write_backing(uintptr_t address, const void *data, uint64_t s
 /* Per-thread cache of recently found regions for the GPU's per-draw queries:
  * entries hold for as long as the table generation they were read at. */
 typedef struct { uint64_t generation; uintptr_t start, end; int kind; } CachedRegion;
-static __thread CachedRegion region_cache[8];
-static __thread unsigned region_cache_next;
+static VMEM_TLS CachedRegion region_cache[8];
+static VMEM_TLS unsigned region_cache_next;
 static const CachedRegion *cached_region(uintptr_t address) {
-    uint64_t generation=__atomic_load_n(&table_generation,__ATOMIC_ACQUIRE);
+    uint64_t generation=VMEM_LOAD(&table_generation);
     if (generation & 1) return NULL;
     for (unsigned i=0;i<8;++i) {
         const CachedRegion *c=&region_cache[i];
@@ -824,13 +898,13 @@ static const CachedRegion *cached_region(uintptr_t address) {
 }
 /* Called under the read lock after a lookup of address. */
 static void cache_region(size_t i) {
-    uint64_t generation=__atomic_load_n(&table_generation,__ATOMIC_ACQUIRE);
+    uint64_t generation=VMEM_LOAD(&table_generation);
     if (i==vma_count || (generation & 1)) return;
     region_cache[region_cache_next++ % 8]=(CachedRegion){generation,vmas[i].start,vmas[i].end,vmas[i].kind};
 }
 /* Mapped length from address, up to size, across adjacent mappings. */
 uint64_t runtime_memory_clamp(uintptr_t address, uint64_t size) {
-    const CachedRegion *c=(runtime_disabled_optimizations & 1) ? NULL : cached_region(address);
+    const CachedRegion *c=(VMEM_LOAD(&runtime_disabled_optimizations) & 1) ? NULL : cached_region(address);
     if (c && c->kind!=KIND_RESERVED && size<=c->end-address) return size;
     read_lock();
     { size_t i=vma_index(address); if (i<vma_count && vmas[i].start<=address) cache_region(i); }
@@ -844,7 +918,7 @@ uint64_t runtime_memory_clamp(uintptr_t address, uint64_t size) {
 }
 /* Region around address: [start,end) mapped or a gap; 0 past the last mapping. */
 int runtime_memory_region(uintptr_t address, uintptr_t *start, uintptr_t *end, int *mapped) {
-    const CachedRegion *c=(runtime_disabled_optimizations & 1) ? NULL : cached_region(address);
+    const CachedRegion *c=(VMEM_LOAD(&runtime_disabled_optimizations) & 1) ? NULL : cached_region(address);
     if (c) { *start=c->start; *end=c->end; *mapped=c->kind!=KIND_RESERVED; return 1; }
     read_lock();
     size_t i=vma_index(address);
@@ -873,7 +947,7 @@ void runtime_memory_gpu_protect(uintptr_t address, uint64_t size, int read, int 
 }
 /* Host view of a guest range, for the GPU backend: the range must be mapped. */
 int runtime_memory_is_mapped(uintptr_t address, uint64_t size) {
-    const CachedRegion *c=(runtime_disabled_optimizations & 1) ? NULL : cached_region(address);
+    const CachedRegion *c=(VMEM_LOAD(&runtime_disabled_optimizations) & 1) ? NULL : cached_region(address);
     if (c && c->kind!=KIND_RESERVED && size<=c->end-address) return 1;
     read_lock();
     int result=covered(address,address+size,0);

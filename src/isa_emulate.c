@@ -1,4 +1,21 @@
 #include "isa_emulate.h"
+#if defined(SANC_NATIVE_ISA) && defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#include <string.h>
+#define SANC_COPY memcpy
+#define SANC_BSWAP16 _byteswap_ushort
+#define SANC_BSWAP32 _byteswap_ulong
+#define SANC_BSWAP64 _byteswap_uint64
+static unsigned sanc_clz(uint64_t v) { unsigned long i; _BitScanReverse64(&i,v); return 63u-i; }
+static unsigned sanc_ctz(uint64_t v) { unsigned long i; _BitScanForward64(&i,v); return i; }
+#else
+#define SANC_COPY __builtin_memcpy
+#define SANC_BSWAP16 __builtin_bswap16
+#define SANC_BSWAP32 __builtin_bswap32
+#define SANC_BSWAP64 __builtin_bswap64
+#define sanc_clz __builtin_clzll
+#define sanc_ctz __builtin_ctzll
+#endif
 
 static unsigned char *isa_image;
 
@@ -19,18 +36,18 @@ static unsigned char *effective_address(const IsaSite *site, const IsaRegs *regs
 /* Unaligned accesses are valid on x86; the constant-size copies inline to plain moves. */
 static uint64_t load(const IsaSite *site, const IsaRegs *regs) {
     unsigned char *at = effective_address(site, regs);
-    if (site->width == 16) { uint16_t v; __builtin_memcpy(&v, at, 2); return v; }
-    if (site->width == 32) { uint32_t v; __builtin_memcpy(&v, at, 4); return v; }
+    if (site->width == 16) { uint16_t v; SANC_COPY(&v, at, 2); return v; }
+    if (site->width == 32) { uint32_t v; SANC_COPY(&v, at, 4); return v; }
     uint64_t v;
-    __builtin_memcpy(&v, at, 8);
+    SANC_COPY(&v, at, 8);
     return v;
 }
 
 static void store(const IsaSite *site, const IsaRegs *regs, uint64_t value) {
     unsigned char *at = effective_address(site, regs);
-    if (site->width == 16) { uint16_t v = (uint16_t)value; __builtin_memcpy(at, &v, 2); }
-    else if (site->width == 32) { uint32_t v = (uint32_t)value; __builtin_memcpy(at, &v, 4); }
-    else __builtin_memcpy(at, &value, 8);
+    if (site->width == 16) { uint16_t v = (uint16_t)value; SANC_COPY(at, &v, 2); }
+    else if (site->width == 32) { uint32_t v = (uint32_t)value; SANC_COPY(at, &v, 4); }
+    else SANC_COPY(at, &value, 8);
 }
 
 /* The operand in a register slot; a slot left NO_REG holds the memory operand. */
@@ -53,9 +70,9 @@ static void set_flags(IsaRegs *regs, uint64_t mask, uint64_t value) {
 }
 
 static uint64_t byte_swap(const IsaSite *site, uint64_t value) {
-    if (site->width == 16) return __builtin_bswap16((uint16_t)value);
-    if (site->width == 32) return __builtin_bswap32((uint32_t)value);
-    return __builtin_bswap64(value);
+    if (site->width == 16) return SANC_BSWAP16((uint16_t)value);
+    if (site->width == 32) return SANC_BSWAP32((uint32_t)value);
+    return SANC_BSWAP64(value);
 }
 
 static uint64_t zf_sf(const IsaSite *site, uint64_t result) {
@@ -71,7 +88,7 @@ uint64_t isa_defined_flags(uint8_t kind) {
     }
 }
 
-void ABI isa_emulate(const IsaSite *site, IsaRegs *regs) {
+void SANC_ISA_CALL isa_emulate(const IsaSite *site, IsaRegs *regs) {
     uint64_t mask = width_mask(site), defined = isa_defined_flags(site->kind);
     uint64_t width = site->width, source, result, flags;
     switch (site->kind) {
@@ -83,8 +100,8 @@ void ABI isa_emulate(const IsaSite *site, IsaRegs *regs) {
     case ISA_TZCNT:
         source = read_operand(site, regs, site->src1);
         if (source == 0) result = width;
-        else if (site->kind == ISA_LZCNT) result = (uint64_t)__builtin_clzll(source) - (64 - width);
-        else result = (uint64_t)__builtin_ctzll(source);
+        else if (site->kind == ISA_LZCNT) result = (uint64_t)sanc_clz(source) - (64 - width);
+        else result = (uint64_t)sanc_ctz(source);
         flags = (source == 0 ? ISA_CF : 0) | (result == 0 ? ISA_ZF : 0);
         break;
     case ISA_ANDN:

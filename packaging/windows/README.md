@@ -1,78 +1,111 @@
-# SanctuaryPort on Windows
+# NEPHALEM native Windows build
 
-The port builds and runs natively on 64-bit Windows 10 (1903+) / 11 with the same sources as
-on Linux. Players: see `README-Windows.txt` (it ships in the package).
+This is the existing MSVC/MASM production build workflow. It uses the native
+CMake project, existing SDK preparation scripts and a separate Rust PKG importer.
+The upstream Linux/MSYS2 packaging paths are not part of this workflow.
 
-## Build
+## Prerequisites
 
-### From Linux (cross-compiling)
+- Visual Studio 2026 Community (or compatible edition), Desktop development
+  with C++, x64 MSVC tools, MASM and Windows SDK.
+- Native CMake with the Visual Studio 18 2026 generator, Git and Python 3.12 x64.
+- Native Vulkan SDK with `Bin/glslangValidator.exe`; `VULKAN_SDK` must point
+  to that SDK in the current environment.
+- Rust stable MSVC toolchain with `x86_64-pc-windows-msvc` target.
+- A compatible shared MSVC x64 FFmpeg development SDK with `include`, `lib`
+  and `bin` directories, including avformat, avcodec, avutil, swscale and
+  swresample. A standalone ffmpeg.exe is not sufficient.
 
-```bash
-rustup target add x86_64-pc-windows-gnu      # once; also needs x86_64-w64-mingw32-gcc
-bash packaging/windows/package.sh            # dist/SanctuaryPort-windows/ and .zip
-```
+Use the same toolchain and SDK versions as the verified local build where
+possible. The existing native build does not require GNU/MSYS2 tooling or
+system-wide PATH modifications. A clean-machine build has not yet been verified.
 
-`packaging/windows/cross-build.sh` (which `package.sh` runs) downloads the MSYS2 CLANG64
-libraries once into `out/win/root` (`msys2_fetch.py`) and builds the executables into
-`out/win/build` with the host clang and lld (`cross-toolchain.cmake`). It needs clang, lld,
-llvm-windres, cmake, ninja, pkg-config, glslang, zstd and bsdtar; nothing is installed on the
-system and the Linux build in `out/` is not touched. The result runs under Wine too
-(`WINEPREFIX=$PWD/out/win/wineprefix wine dist/SanctuaryPort-windows/bin/sanctuary-probe.exe --cpu-features`).
+## Initial source preparation (new checkout)
 
-### On Windows (MSYS2)
+From the repository root, using native PowerShell with the prerequisites
+available:
 
-Install [MSYS2](https://www.msys2.org) (`winget install MSYS2.MSYS2`), open the
-**MSYS2 CLANG64** shell and install the toolchain and libraries (the counterpart of
-`shell.nix`), plus [Rust](https://rustup.rs) for the launcher:
-
-```bash
-pacman -S --needed git patch \
-  mingw-w64-clang-x86_64-{toolchain,cmake,ninja,pkgconf,python} \
-  mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,vulkan-memory-allocator,glslang} \
-  mingw-w64-clang-x86_64-{sdl3,fmt,boost,robin-map,xxhash,ffmpeg,zydis} \
-  mingw-w64-clang-x86_64-{spirv-tools,spirv-headers,spirv-cross}
+```powershell
 git submodule update --init --recursive
-bash build.sh                      # out/sanctuary-probe.exe, out/sanctuary-gpu-capabilities.exe
-bash packaging/windows/package.sh  # dist/SanctuaryPort-windows/ and .zip
+rustup target add x86_64-pc-windows-msvc --toolchain stable
 ```
 
-### What the package holds
+Restore the native dependency prefix using the existing direct SDK script.
+Replace the example path with your own extracted FFmpeg development SDK:
 
-- `SanctuaryPort.exe`: the Rust launcher (`launcher-rust/`). PLAY runs `run.py` with the
-  package's Python (`python\python.exe -u run.py`; `launcher-rust/src/core/launch.rs`
-  `port_command`), where Linux runs `bash run.sh`.
-- `python\`: python.org's embeddable Python 3.12 with Pillow (window icon) and `iced-x86`
-  (`scripts/isa_rewrite.py`, CPUs without MOVBE, BMI1 or LZCNT), from `fetch_python.py`. Its
-  `python312._pth` adds the port folder and `scripts\`; players install nothing.
-- `bin\`: `sanctuary-probe.exe` (the game; the GPU library is linked in), and
-  `sanctuary-gpu-capabilities.exe` with every DLL they load.
-- `Play SanctuaryPort.exe` (`play.c`): runs `SanctuaryPort.exe --play` from its folder and waits
-  for it, for a desktop shortcut or Steam.
-- `run.py`, `scripts\`, `patches\`, `assets\` (the Xbox button icons) and `launcher\`.
+```powershell
+.\packaging\windows\native-msvc\Build-DirectNativeDependencies.ps1 -FFmpegPrefix 'C:\path\to\ffmpeg-sdk'
+```
 
-`scripts/patches.py` identifies the game by title ID or title and finds built-in patch sites by
-signature, rather than requiring one `eboot.bin` hash. Each unmatched patch is skipped and
-reported. From a source tree, `run.py` adds `C:\msys64\clang64\bin` (or `$MSYS2_ROOT`) to
-`PATH` for DLLs.
+The script prepares versioned fmt, SDL3, robin-map, xxHash, Zycore and Zydis
+sources with MSVC, stages Boost and VMA headers, and writes the SDK under
+`out/native-direct/sdk`. It reports source revisions and the Boost archive
+SHA-256; the reported archive hash is not automatically authenticated against
+an expected digest. Use trusted SDK releases, verify their provenance and
+checksums, and preserve third-party licenses. Do not mix GNU and MSVC SDK files.
+An existing compatible dynamic MSVC x64 SDK prefix may be used instead.
 
-## What is different from Linux
+Build the native importer **before** the initial production build, since
+publication expects the importer executable:
 
-| Linux | Windows |
-|---|---|
-| `mov rax, fs:[0]` rewritten to `gs:[0]`, GS base set with `arch_prctl` | GS is the TEB and cannot move. The loader rewrites the displacement to `gs:[0x1480 + 8*slot]` (the TEB's `TlsSlots[slot]`, same 9-byte instruction) and each guest thread keeps its TCB in that TLS slot. The slot is claimed first thing in `main` (Vulkan drivers take many). |
-| One memfd for direct + flexible memory, `mmap(MAP_FIXED)` views | A pagefile-backed section; the PS4 range 64 GiB–1 TiB is reserved as one placeholder and views replace placeholders (`VirtualAlloc2`/`MapViewOfFile3`, as in shadPS4). Partial unmaps split views and restore page protections (GPU tracking). |
-| `-no-pie`, heap below 1 TiB | `--disable-high-entropy-va`: heaps and thread stacks stay low and out of the PS4 range. |
-| SIGSEGV handler, `sigsetjmp` recovery | Vectored exception handler; `sanctuary_setjmp`/`sanctuary_longjmp` (`src/compat_win.c`) restore all Win64 callee-saved registers without SEH unwinding (guest frames have no unwind data; clang's `__builtin_longjmp` restores a wrong frame pointer on Win64). |
-| Guest thread stacks from `runtime_low_map` | Windows allocates them, fully committed (`pthread_attr_setstacksize`): guest code has no stack probes and would skip the guard page. The main thread stack is 16 MiB committed. |
-| glibc `nanosleep`, monotonic condition variables | High-resolution waitable timers (`compat_sleep_ns`; winpthreads' sleep rounds to 15.6 ms); semaphore deadlines use `CLOCK_REALTIME` (winpthreads rejects monotonic condition variables). |
-| `libsanctuarygpu.so` | `libsanctuarygpu.a`, linked into `sanctuary-probe.exe` by CMake (`gpu/CMakeLists.txt`), with a manifest for UTF-8 paths and long paths. |
-| `execlp bash run.sh` (in-game restart) | `run.py` puts its command line in `SANCTUARY_RESTART_COMMAND`; the new launch waits for the old process (`--after PID`). The launcher keeps the game in a job object. |
-| Mod overlay with symlinks | Symlinks when allowed (Developer Mode), else junctions for folders and hard links for files. On a network share (SMB), which refuses junctions too, folders are mirrored with hard links so the game still reads real files through the view. |
+```powershell
+.\packaging\windows\native-msvc\Build-NativePkgImporter.ps1
+.\packaging\windows\native-msvc\Build-Native.ps1 -GameBackend MSVC -NativeDependencyPrefix "$PWD\out\native-direct\sdk"
+```
 
-Diagnostics added on the way: `SANCTUARY_FRAME_DUMP_TRIGGER=<file>` writes the guest display buffer
-and the presented image of the next frame to `SANCTUARY_DUMP_DIR` (raw 32-bit pixels), which also
-works for menus and movies.
+The initial build script configures `out/msvc-game`, builds its generated
+CMake graph and runs its registered tests. Use the explicit native prefix
+instead if you supplied your own compatible SDK. The optional `-SmokeGame`
+argument also runs the native Vulkan smoke test. A successful smoke test is
+not gameplay validation. This initial preparation is distinct from the routine
+production-only Visual Studio build below.
 
-Linux-specific features include watchdog/`--timeout` thread dumps (Linux signals), userfaultfd
-tracking (`SANCTUARY_UFFD`), MangoHud and PGO (GCC flags). Many Python and C/C++ tests run on Windows;
-some tests still require Linux APIs. See the root README and `gpu/CMakeLists.txt` for test commands.
+## Routine production builds
+
+Generate or regenerate the root solution after changing CMake or source lists:
+
+```powershell
+.\packaging\windows\native-msvc\Create-VisualStudioSolution.ps1 -Replace -Open
+```
+
+The script requires the initial local CMake cache. If a previously generated
+workspace has moved, use `-Relocate -Replace` to regenerate safely rather than
+editing absolute paths in generated project files.
+
+Close Visual Studio, the running game and launcher, then run
+`.\Rebuild-Nephalem.ps1` from the repository root. The full Release | x64
+rebuild uses one project at a time and a shared 16-process compiler budget.
+Use `-CompilerLimit 8` if memory is constrained. The production solution
+contains only the production dependency closure; test projects remain
+available in the original CMake solution. A paging file is not required by
+the build script, but sufficient Windows commit headroom is still necessary.
+
+The expected output is `x64/Release/Launcher.exe`,
+`x64/Release/NephalemRuntime.exe` and the published native importer and runtime
+DLLs. Publication verifies the runtime build marker and file integrity. Do not
+use old executables after a failed build. Open `Launcher.exe` only after a
+successful complete solution build.
+
+See [the Visual Studio workflow](native-msvc/VISUAL-STUDIO.md).
+
+## Optional FSR 3.1.6 and launcher resources
+
+See [provider installation and configuration](native-msvc/VISUAL-STUDIO.md#optional-official-fsr-316).
+The optional AMD runtime DLL is installed locally after a successful Release build.
+The launcher banner and multi-size icon are embedded from the checked-in resources;
+no separate artwork files are needed at runtime. The v0.8.59 source milestone is
+documentation-only; executables retain v0.8.58 functionality.
+
+## Local files and portability
+
+The launcher uses repository-local Python scripts for game preparation. Supply
+compatible owned game packages or extracted game data locally. The import cache
+and active test saves reside under `out/`; settings and game data must not be
+published to Git. Generated Visual Studio files, build outputs and native SDK
+caches are local to the machine. Keep them during routine Clean Solution.
+
+Do not run `git clean -fdx` or manually remove the entire `out/` directory.
+The production output is not yet a validated standalone redistribution package.
+
+The historical upstream Windows cross-compiler, MSYS2 package and Linux notes
+remain available at the [original SanctuaryPort baseline](https://github.com/CaduGimenes/SanctuaryPort/tree/538d1beaa1f8d4e8a8f17c83f260dc5685f0cdf5).

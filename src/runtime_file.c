@@ -5,15 +5,36 @@
  * Paths containing ".." components are rejected rather than normalized. */
 #define _GNU_SOURCE
 #include "runtime.h"
+#ifdef SANC_NATIVE_FILE
+#include "abi/native_module.h"
+#include "abi/import_symbols.h"
+#define FILE_DEF SANC_MODULE_DEF
+#define FILE_IMPL(name) sanc_host_file_##name
+#define FILE_ENTRY(name) sanc_guest_file_##name
+#define SANC_EXPORT(name, arity) void sanc_guest_file_##name(void);
+#include "abi/file_exports.inc"
+#undef SANC_EXPORT
+#include "abi/native_filesystem.h"
+#else
+#define FILE_DEF static ABI
+#define FILE_IMPL(name) name
+#define FILE_ENTRY(name) name
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(SANC_NATIVE_FILE) || !defined(_WIN32)
 #include <dirent.h>
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#if !defined(SANC_NATIVE_FILE) || !defined(_WIN32)
 #include <pthread.h>
+#endif
+#if !defined(SANC_NATIVE_FILE) || !defined(_WIN32)
 #include <unistd.h>
+#endif
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -22,6 +43,15 @@ typedef struct _stat64 HostStat;
 #define host_stat(path,s) _stat64(path,s)
 #define host_fstat(fd,s) _fstat64(fd,s)
 #define host_lseek _lseeki64
+#if defined(SANC_NATIVE_FILE)
+#define open(...) _open(__VA_ARGS__)
+#define close(fd) _close(fd)
+#define read(fd,b,n) _read(fd,b,n)
+#define write(fd,b,n) _write(fd,b,n)
+#define rmdir(p) _rmdir(p)
+#define unlink(p) _unlink(p)
+#define access(p,m) _access(p,m)
+#endif
 #define O_DIRECTORY 0x40000000 /* sanctuary marker, removed before _open */
 #else
 typedef struct stat HostStat;
@@ -53,27 +83,45 @@ static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
 static size_t mount_count, opens, reads, writes, missing;
 static uint64_t bytes_read;
+#if defined(SANC_NATIVE_FILE) && defined(_WIN32)
+#define sanc_fetch_add32(p,n) ((unsigned)InterlockedExchangeAdd((volatile LONG *)(p),(LONG)(n)))
+#define sanc_add64(p,n) ((void)InterlockedExchangeAdd64((volatile LONG64 *)(p),(LONG64)(n)))
+#else
+#define sanc_fetch_add32(p,n) __atomic_fetch_add(p,n,__ATOMIC_RELAXED)
+#define sanc_add64(p,n) __atomic_add_fetch(p,n,__ATOMIC_RELAXED)
+#endif
+#ifdef SANC_NATIVE_FILE
+static SancFileLock lock=SANC_FILE_LOCK_INIT;
+#else
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+#define sanc_file_lock pthread_mutex_lock
+#define sanc_file_unlock pthread_mutex_unlock
+typedef DIR SancDirectory;
+typedef struct dirent SancDirEntry;
+#define sanc_opendir opendir
+#define sanc_readdir readdir
+#define sanc_closedir closedir
+#endif
 
 int runtime_file_mount(const char *guest,const char *host) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     for (size_t i=0;i<mount_count;++i) if (!strcmp(mounts[i].guest,guest)) {
         snprintf(mounts[i].host,sizeof(mounts[i].host),"%s",host);
-        pthread_mutex_unlock(&lock); return 0;
+        sanc_file_unlock(&lock); return 0;
     }
-    if (mount_count==MAX_MOUNTS || strlen(guest)>=64 || strlen(host)>=512) { pthread_mutex_unlock(&lock); return -1; }
+    if (mount_count==MAX_MOUNTS || strlen(guest)>=64 || strlen(host)>=512) { sanc_file_unlock(&lock); return -1; }
     snprintf(mounts[mount_count].guest,64,"%s",guest);
     snprintf(mounts[mount_count].host,512,"%s",host);
     ++mount_count;
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return 0;
 }
 void runtime_file_unmount(const char *guest) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     for (size_t i=0;i<mount_count;++i) if (!strcmp(mounts[i].guest,guest)) {
         mounts[i]=mounts[--mount_count]; break;
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
 }
 /* SANCTUARY_APP0_LOWER: the game folder under an update folder mounted at /app0. A game path the
  * update lacks resolves there, and directory listings hold both: the update is read in place over
@@ -107,7 +155,7 @@ static int translate(const char *guest,char *out,size_t size) {
     else snprintf(buffer,sizeof(buffer),"%s",guest);
     for (const char *p=buffer;(p=strstr(p,".."));p+=2)
         if ((p==buffer || p[-1]=='/') && (p[2]==0 || p[2]=='/')) return EACCES;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     size_t best=0; const Mount *m=NULL;
     for (size_t i=0;i<mount_count;++i) {
         size_t n=strlen(mounts[i].guest);
@@ -120,7 +168,7 @@ static int translate(const char *guest,char *out,size_t size) {
     if (!m) result=ENOENT;
     else if ((size_t)snprintf(out,size,"%s%s",m->host,buffer+best)>=size) result=ENAMETOOLONG;
     else if (layered) snprintf(rest,sizeof(rest),"%s",buffer+best);
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     if (result==ENOENT) fprintf(stderr,"Runtime: no mount for guest path %s\n",guest);
     if (!result && layered) {
         HostStat s;
@@ -160,12 +208,12 @@ static int host_flags(int flags) {
 }
 static void free_listing(Listing *l) { if (l) { free(l->names); free(l->offsets); free(l->types); free(l); } }
 static Listing *list_directory(const char *path) {
-    DIR *d=opendir(path);
+    SancDirectory *d=sanc_opendir(path);
     if (!d) return NULL;
     Listing *l=calloc(1,sizeof(*l));
     size_t capacity=0,bytes=0,cap_names=0;
-    struct dirent *e;
-    while (l && (e=readdir(d))) {
+    SancDirEntry *e;
+    while (l && (e=sanc_readdir(d))) {
         size_t n=strlen(e->d_name)+1;
         if (l->count==capacity) {
             capacity=capacity ? capacity*2 : 64;
@@ -192,7 +240,7 @@ static Listing *list_directory(const char *path) {
 #endif
         ++l->count; bytes+=n;
     }
-    closedir(d);
+    sanc_closedir(d);
     return l;
 }
 /* Adds the names of `lower` that `upper` lacks (the update's files win). */
@@ -301,14 +349,14 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     Listing *dir=NULL;
     if (!fstat(host,&s) && S_ISDIR(s.st_mode)) dir=list_guest_directory(guest,path);
 #endif
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     int fd=-1;
     for (int i=3;i<MAX_FILES;++i) if (!files[i].used) { fd=i; break; }
-    if (fd<0) { pthread_mutex_unlock(&lock); if (host>=0) close(host); free_listing(dir); return -EMFILE; }
+    if (fd<0) { sanc_file_unlock(&lock); if (host>=0) close(host); free_listing(dir); return -EMFILE; }
     files[fd]=(File){.used=1,.host=host,.dir=dir};
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     if (file_trace()) printf("File trace: open(%s, flags 0x%x) -> fd %d, %lld bytes\n",guest,flags,fd,(long long)s.st_size);
     if (audio_trace() && strstr(guest,"sound/")) printf("Audio trace: open(%s) -> fd %d, %lld bytes\n",guest,fd,(long long)s.st_size);
     const char *mod_trace=getenv("SANCTUARY_MOD_TRACE"), *mod_root=getenv("SANCTUARY_MODS_DIR");
@@ -318,7 +366,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
         if (realpath(path,actual) && realpath(mod_root,root)) {
             size_t n=strlen(root);
             if (!strncmp(actual,root,n) && (actual[n]=='/' || actual[n]=='\\') &&
-                __atomic_fetch_add(&traced,1,__ATOMIC_RELAXED)<32)
+                sanc_fetch_add32(&traced,1)<32)
                 printf("Mods: open %s -> %s\n",guest,actual);
         }
     }
@@ -326,13 +374,13 @@ static int64_t do_open(const char *guest,int flags,int mode) {
 }
 static int64_t do_close(int fd) {
     if (fd>=0 && fd<3) return 0;
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     File *f=get(fd);
-    if (!f) { pthread_mutex_unlock(&lock); return -EBADF; }
+    if (!f) { sanc_file_unlock(&lock); return -EBADF; }
     if (f->host>=0) close(f->host);
     free_listing(f->dir);
     *f=(File){0};
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return 0;
 }
 static int host_fd(int fd) {
@@ -366,7 +414,7 @@ static int64_t do_read(int fd,void *buffer,uint64_t size) {
     ssize_t n=host_read(h,buffer,size);
     if (file_trace()) printf("File trace: read(fd %d, %llu into %p) -> %lld\n",fd,(unsigned long long)size,buffer,(long long)n);
     if (n<0) { if (audio_trace()) printf("Audio trace: read(fd %d, %llu) failed, errno %d\n",fd,(unsigned long long)size,errno); return -errno; }
-    __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
+    sanc_add64(&reads,1); sanc_add64(&bytes_read,(uint64_t)n);
     return n;
 }
 static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
@@ -376,7 +424,7 @@ static int64_t do_pread(int fd,void *buffer,uint64_t size,int64_t offset) {
     ssize_t n=pread(h,buffer,size,offset);
     if (file_trace()) printf("File trace: pread(fd %d, %llu @%lld into %p) -> %lld\n",fd,(unsigned long long)size,(long long)offset,buffer,(long long)n);
     if (n<0) { if (audio_trace()) printf("Audio trace: pread(fd %d, %llu @%lld) failed, errno %d\n",fd,(unsigned long long)size,(long long)offset,errno); return -errno; }
-    __atomic_add_fetch(&reads,1,__ATOMIC_RELAXED); __atomic_add_fetch(&bytes_read,(uint64_t)n,__ATOMIC_RELAXED);
+    sanc_add64(&reads,1); sanc_add64(&bytes_read,(uint64_t)n);
     return n;
 }
 static int64_t do_write(int fd,const void *buffer,uint64_t size) {
@@ -384,7 +432,7 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     if (h<0) return -EBADF;
     ssize_t n=host_write(h,buffer,size);
     if (n<0) return -errno;
-    __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
+    sanc_add64(&writes,1);
     return n;
 }
 static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset) {
@@ -433,7 +481,7 @@ static int64_t do_stat(const char *guest,GuestStat *out) {
     convert_stat(&s,out); return 0;
 }
 static int64_t do_getdents(int fd,char *buffer,uint64_t size,int64_t *basep) {
-    pthread_mutex_lock(&lock);
+    sanc_file_lock(&lock);
     File *f=get(fd);
     int64_t result=0;
     if (!f) result=-EBADF;
@@ -458,7 +506,7 @@ static int64_t do_getdents(int fd,char *buffer,uint64_t size,int64_t *basep) {
         }
         result=(int64_t)written;
     }
-    pthread_mutex_unlock(&lock);
+    sanc_file_unlock(&lock);
     return result;
 }
 static int64_t path_op(const char *guest,int op,int mode) {
@@ -522,8 +570,8 @@ static int64_t do_access(const char *guest,int mode) {
 static int64_t sce(int64_t r) { return r<0 ? ERR(runtime_guest_errno((int)-r)) : r; }
 static int64_t posix(int64_t r) { if (r<0) { *runtime_errno()=runtime_guest_errno((int)-r); return -1; } return r; }
 #define PAIR(name,params,args) \
-    static ABI int64_t sce_##name params { return sce(do_##name args); } \
-    static ABI int64_t posix_##name params { return posix(do_##name args); }
+    FILE_DEF int64_t FILE_IMPL(sce_##name) params { return sce(do_##name args); } \
+    FILE_DEF int64_t FILE_IMPL(posix_##name) params { return posix(do_##name args); }
 PAIR(open,(const char *p,int f,int m),(p,f,m))
 PAIR(close,(int fd),(fd))
 PAIR(read,(int fd,void *b,uint64_t n),(fd,b,n))
@@ -538,38 +586,48 @@ PAIR(rename,(const char *a,const char *b),(a,b))
 PAIR(ftruncate,(int fd,int64_t l),(fd,l))
 PAIR(truncate,(const char *p,int64_t l),(p,l))
 PAIR(fsync,(int fd),(fd))
-static ABI int64_t posix_access(const char *p,int m) { return posix(do_access(p,m)); }
-static ABI int64_t sce_mkdir(const char *p,int m) { return sce(path_op(p,0,m)); }
-static ABI int64_t posix_mkdir(const char *p,int m) { return posix(path_op(p,0,m)); }
-static ABI int64_t sce_rmdir(const char *p) { return sce(path_op(p,1,0)); }
-static ABI int64_t posix_rmdir(const char *p) { return posix(path_op(p,1,0)); }
-static ABI int64_t sce_unlink(const char *p) { return sce(path_op(p,2,0)); }
-static ABI int64_t posix_unlink(const char *p) { return posix(path_op(p,2,0)); }
-static ABI int32_t sce_check_reachability(const char *p) {
+FILE_DEF int64_t FILE_IMPL(posix_access)(const char *p,int m) { return posix(do_access(p,m)); }
+FILE_DEF int64_t FILE_IMPL(sce_mkdir)(const char *p,int m) { return sce(path_op(p,0,m)); }
+FILE_DEF int64_t FILE_IMPL(posix_mkdir)(const char *p,int m) { return posix(path_op(p,0,m)); }
+FILE_DEF int64_t FILE_IMPL(sce_rmdir)(const char *p) { return sce(path_op(p,1,0)); }
+FILE_DEF int64_t FILE_IMPL(posix_rmdir)(const char *p) { return posix(path_op(p,1,0)); }
+FILE_DEF int64_t FILE_IMPL(sce_unlink)(const char *p) { return sce(path_op(p,2,0)); }
+FILE_DEF int64_t FILE_IMPL(posix_unlink)(const char *p) { return posix(path_op(p,2,0)); }
+FILE_DEF int32_t FILE_IMPL(sce_check_reachability)(const char *p) {
     GuestStat s; return (int32_t)sce(do_stat(p,&s));
 }
 
 static const RuntimeExport exports[]={
-    {"sceKernelOpen",sce_open}, {"open",posix_open}, {"_open",posix_open},
-    {"sceKernelClose",sce_close}, {"close",posix_close}, {"_close",posix_close},
-    {"sceKernelRead",sce_read}, {"read",posix_read}, {"_read",posix_read},
-    {"sceKernelPread",sce_pread}, {"pread",posix_pread},
-    {"sceKernelWrite",sce_write}, {"write",posix_write}, {"_write",posix_write},
-    {"sceKernelPwrite",sce_pwrite}, {"pwrite",posix_pwrite},
-    {"sceKernelLseek",sce_lseek}, {"lseek",posix_lseek},
-    {"sceKernelFstat",sce_fstat}, {"fstat",posix_fstat},
-    {"sceKernelStat",sce_stat}, {"stat",posix_stat},
-    {"sceKernelGetdirentries",sce_getdents}, {"getdirentries",posix_getdents},
-    {"sceKernelRename",sce_rename}, {"rename",posix_rename},
-    {"sceKernelFtruncate",sce_ftruncate}, {"ftruncate",posix_ftruncate},
-    {"sceKernelTruncate",sce_truncate}, {"truncate",posix_truncate},
-    {"sceKernelFsync",sce_fsync}, {"fsync",posix_fsync},
-    {"access",posix_access}, {"sceKernelCheckReachability",sce_check_reachability},
-    {"sceKernelMkdir",sce_mkdir}, {"mkdir",posix_mkdir},
-    {"sceKernelRmdir",sce_rmdir}, {"rmdir",posix_rmdir},
-    {"sceKernelUnlink",sce_unlink}, {"unlink",posix_unlink},
+    {"sceKernelOpen",FILE_ENTRY(sce_open)}, {"open",FILE_ENTRY(posix_open)}, {"_open",FILE_ENTRY(posix_open)},
+    {"sceKernelClose",FILE_ENTRY(sce_close)}, {"close",FILE_ENTRY(posix_close)}, {"_close",FILE_ENTRY(posix_close)},
+    {"sceKernelRead",FILE_ENTRY(sce_read)}, {"read",FILE_ENTRY(posix_read)}, {"_read",FILE_ENTRY(posix_read)},
+    {"sceKernelPread",FILE_ENTRY(sce_pread)}, {"pread",FILE_ENTRY(posix_pread)},
+    {"sceKernelWrite",FILE_ENTRY(sce_write)}, {"write",FILE_ENTRY(posix_write)}, {"_write",FILE_ENTRY(posix_write)},
+    {"sceKernelPwrite",FILE_ENTRY(sce_pwrite)}, {"pwrite",FILE_ENTRY(posix_pwrite)},
+    {"sceKernelLseek",FILE_ENTRY(sce_lseek)}, {"lseek",FILE_ENTRY(posix_lseek)},
+    {"sceKernelFstat",FILE_ENTRY(sce_fstat)}, {"fstat",FILE_ENTRY(posix_fstat)},
+    {"sceKernelStat",FILE_ENTRY(sce_stat)}, {"stat",FILE_ENTRY(posix_stat)},
+    {"sceKernelGetdirentries",FILE_ENTRY(sce_getdents)}, {"getdirentries",FILE_ENTRY(posix_getdents)},
+    {"sceKernelRename",FILE_ENTRY(sce_rename)}, {"rename",FILE_ENTRY(posix_rename)},
+    {"sceKernelFtruncate",FILE_ENTRY(sce_ftruncate)}, {"ftruncate",FILE_ENTRY(posix_ftruncate)},
+    {"sceKernelTruncate",FILE_ENTRY(sce_truncate)}, {"truncate",FILE_ENTRY(posix_truncate)},
+    {"sceKernelFsync",FILE_ENTRY(sce_fsync)}, {"fsync",FILE_ENTRY(posix_fsync)},
+    {"access",FILE_ENTRY(posix_access)}, {"sceKernelCheckReachability",FILE_ENTRY(sce_check_reachability)},
+    {"sceKernelMkdir",FILE_ENTRY(sce_mkdir)}, {"mkdir",FILE_ENTRY(posix_mkdir)},
+    {"sceKernelRmdir",FILE_ENTRY(sce_rmdir)}, {"rmdir",FILE_ENTRY(posix_rmdir)},
+    {"sceKernelUnlink",FILE_ENTRY(sce_unlink)}, {"unlink",FILE_ENTRY(posix_unlink)},
 };
-uintptr_t runtime_file_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
+uintptr_t runtime_file_resolve(const char *name) {
+#ifdef SANC_NATIVE_FILE
+    const char *symbol=sanc_import_symbol(name);
+    if (!symbol) return 0;
+    for (size_t i=0;i<sizeof(exports)/sizeof(*exports);++i)
+        if (!strcmp(symbol,exports[i].name)) return (uintptr_t)exports[i].function;
+    return 0;
+#else
+    return RUNTIME_LOOKUP(exports,name);
+#endif
+ }
 /* Host-side helpers for other modules (e.g. SaveData, Fios). */
 int64_t runtime_file_open(const char *p,int f,int m) { return do_open(p,f,m); }
 int64_t runtime_file_close(int fd) { return do_close(fd); }

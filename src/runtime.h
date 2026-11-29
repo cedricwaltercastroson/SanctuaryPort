@@ -12,11 +12,16 @@ typedef sanctuary_jmp_buf sigjmp_buf;
 #include <setjmp.h>
 #endif
 /* Recovery point for speculative guest memory reads on this thread (probe.c fault handler). */
+#if defined(_MSC_VER) && !defined(__clang__)
+extern __declspec(thread) sigjmp_buf *runtime_fault_recover;
+#else
 extern __thread sigjmp_buf *runtime_fault_recover;
+#endif
 /* Restarts the game (in-game settings menu, render resolution change). */
-void runtime_restart(void);
+#if !defined(_MSC_VER) || defined(__clang__)
 #define ABI __attribute__((sysv_abi))
 typedef void (ABI *GuestCallback)(void);
+#endif
 void runtime_start(uint64_t capabilities);
 uintptr_t runtime_resolve(const char *name, int is_data);
 void runtime_report(void);

@@ -13,7 +13,12 @@
 #include <ucontext.h>
 #include <unistd.h>
 #endif
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#include <immintrin.h>
+#else
 #include <x86intrin.h>
+#endif
 
 namespace SanctuaryWriteLog {
 namespace {

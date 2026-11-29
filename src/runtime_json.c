@@ -5,7 +5,21 @@
  *   Array::iterator = JValue ** (a Value *), Object::iterator = JMember ** (-> gives the pair, Value at +0x10).
  * Getters return references (the game reads *rax). Copies are deep. Host malloc, not the game's
  * MemAllocator. The per-value null-access callback is not called: missing members read as null. */
+#if defined(SANC_NATIVE_JSON)
+#include "abi/native_module.h"
+#include "abi/import_symbols.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_IMPL(name) sanc_host_json_##name
+#define MOD_ENTRY(name) sanc_guest_json_##name
+#define SANC_EXPORT(name, arity) void sanc_guest_json_##name(void);
+#include "abi/json_exports.inc"
+#undef SANC_EXPORT
+#else
 #include "runtime.h"
+#define MOD_DEF static ABI
+#define MOD_IMPL(name) name
+#define MOD_ENTRY(name) name
+#endif
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -262,90 +276,90 @@ static void put_value(JBuffer *b, const JValue *v) {
 }
 
 /* ---- sce::Json entry points ---- */
-static ABI void nothing(void *self) { (void)self; }
-static ABI void clear_handle(void **self) { *self=NULL; }
-static ABI int32_t initialize(void *self, const void *param) { (void)self; (void)param; return 0; }
-static ABI void notify_error(void *self, int32_t error, uint64_t size, void *user) {
+MOD_DEF void MOD_IMPL(nothing)(void *self) { (void)self; }
+MOD_DEF void MOD_IMPL(clear_handle)(void **self) { *self=NULL; }
+MOD_DEF int32_t MOD_IMPL(initialize)(void *self, const void *param) { (void)self; (void)param; return 0; }
+MOD_DEF void MOD_IMPL(notify_error)(void *self, int32_t error, uint64_t size, void *user) {
     (void)self; (void)user;
     printf("Runtime: Json2 allocator error %d (size %llu)\n",error,(unsigned long long)size);
 }
 
-static ABI void string_from_text(char **self, const char *text) { *self=dup_string(text); }
-static ABI void string_copy(char **self, char *const *other) { *self=dup_string(*other); }
-static ABI char **string_assign(char **self, char *const *other) {
+MOD_DEF void MOD_IMPL(string_from_text)(char **self, const char *text) { *self=dup_string(text); }
+MOD_DEF void MOD_IMPL(string_copy)(char **self, char *const *other) { *self=dup_string(*other); }
+MOD_DEF char **MOD_IMPL(string_assign)(char **self, char *const *other) {
     char *copy=dup_string(*other);
     free(*self); *self=copy;
     return self;
 }
-static ABI void string_free(char **self) { free(*self); *self=NULL; }
-static ABI const char *string_c_str(char *const *self) { return *self ? *self : ""; }
-static ABI uint64_t string_size(char *const *self) { return *self ? strlen(*self) : 0; }
-static ABI bool string_empty(char *const *self) { return !*self || !**self; }
-static ABI bool string_equals(char *const *self, const char *text) { return !strcmp(string_c_str(self),text ? text : ""); }
+MOD_DEF void MOD_IMPL(string_free)(char **self) { free(*self); *self=NULL; }
+MOD_DEF const char *MOD_IMPL(string_c_str)(char *const *self) { return *self ? *self : ""; }
+MOD_DEF uint64_t MOD_IMPL(string_size)(char *const *self) { return *self ? strlen(*self) : 0; }
+MOD_DEF bool MOD_IMPL(string_empty)(char *const *self) { return !*self || !**self; }
+MOD_DEF bool MOD_IMPL(string_equals)(char *const *self, const char *text) { return !strcmp(MOD_IMPL(string_c_str)(self),text ? text : ""); }
 
-static ABI void value_from_uint(JValue **self, uint64_t u) { *self=new_value(J_UINT); (*self)->u=u; }
-static ABI void value_from_string(JValue **self, char *const *s) { *self=new_value(J_STRING); (*self)->s=dup_string(*s); }
-static ABI void value_from_array(JValue **self, JArray *const *a) { *self=new_value(J_ARRAY); (*self)->a=copy_array(*a); }
-static ABI void value_from_object(JValue **self, JObject *const *o) { *self=new_value(J_OBJECT); (*self)->o=copy_object(*o); }
-static ABI void value_free(JValue **self) { free_value(*self); *self=NULL; }
-static ABI JValue **value_assign(JValue **self, JValue *const *other) {
+MOD_DEF void MOD_IMPL(value_from_uint)(JValue **self, uint64_t u) { *self=new_value(J_UINT); (*self)->u=u; }
+MOD_DEF void MOD_IMPL(value_from_string)(JValue **self, char *const *s) { *self=new_value(J_STRING); (*self)->s=dup_string(*s); }
+MOD_DEF void MOD_IMPL(value_from_array)(JValue **self, JArray *const *a) { *self=new_value(J_ARRAY); (*self)->a=copy_array(*a); }
+MOD_DEF void MOD_IMPL(value_from_object)(JValue **self, JObject *const *o) { *self=new_value(J_OBJECT); (*self)->o=copy_object(*o); }
+MOD_DEF void MOD_IMPL(value_free)(JValue **self) { free_value(*self); *self=NULL; }
+MOD_DEF JValue **MOD_IMPL(value_assign)(JValue **self, JValue *const *other) {
     JValue *copy=copy_value(*other);
     free_value(*self); *self=copy;
     return self;
 }
-static ABI void value_copy(JValue **self, JValue *const *other) { *self=copy_value(*other); }
+MOD_DEF void MOD_IMPL(value_copy)(JValue **self, JValue *const *other) { *self=copy_value(*other); }
 static int32_t value_replace(JValue **self, JValue *v) { free_value(*self); *self=v; return 0; }
-static ABI int32_t value_set_object(JValue **self, JObject *const *o) {
+MOD_DEF int32_t MOD_IMPL(value_set_object)(JValue **self, JObject *const *o) {
     JValue *v=new_value(J_OBJECT); v->o=copy_object(*o);
     return value_replace(self,v);
 }
 /* Knack: set(bool), set(long), set(unsigned long), set(double), set(String), set(ValueType). */
-static ABI int32_t value_set_bool(JValue **self, bool b) { JValue *v=new_value(J_BOOL); v->b=b; return value_replace(self,v); }
-static ABI int32_t value_set_int(JValue **self, int64_t i) { JValue *v=new_value(J_INT); v->i=i; return value_replace(self,v); }
-static ABI int32_t value_set_uint(JValue **self, uint64_t u) { JValue *v=new_value(J_UINT); v->u=u; return value_replace(self,v); }
-static ABI int32_t value_set_real(JValue **self, double r) { JValue *v=new_value(J_REAL); v->r=r; return value_replace(self,v); }
-static ABI int32_t value_set_string(JValue **self, char *const *s) { JValue *v=new_value(J_STRING); v->s=dup_string(*s); return value_replace(self,v); }
+MOD_DEF int32_t MOD_IMPL(value_set_bool)(JValue **self, bool b) { JValue *v=new_value(J_BOOL); v->b=b; return value_replace(self,v); }
+MOD_DEF int32_t MOD_IMPL(value_set_int)(JValue **self, int64_t i) { JValue *v=new_value(J_INT); v->i=i; return value_replace(self,v); }
+MOD_DEF int32_t MOD_IMPL(value_set_uint)(JValue **self, uint64_t u) { JValue *v=new_value(J_UINT); v->u=u; return value_replace(self,v); }
+MOD_DEF int32_t MOD_IMPL(value_set_real)(JValue **self, double r) { JValue *v=new_value(J_REAL); v->r=r; return value_replace(self,v); }
+MOD_DEF int32_t MOD_IMPL(value_set_string)(JValue **self, char *const *s) { JValue *v=new_value(J_STRING); v->s=dup_string(*s); return value_replace(self,v); }
 /* The type's empty value (null, false, 0, "", [] or {}). */
-static ABI int32_t value_set_type(JValue **self, int32_t type) {
+MOD_DEF int32_t MOD_IMPL(value_set_type)(JValue **self, int32_t type) {
     if (type<J_NULL || type>J_OBJECT) { fprintf(stderr,"STOP: Json2 Value::set with unknown type %d\n",type); exit(21); }
     return value_replace(self,type==J_NULL ? NULL : new_value(type));
 }
-static ABI int32_t value_null_callback(JValue **self, void *callback, void *context) {
+MOD_DEF int32_t MOD_IMPL(value_null_callback)(JValue **self, void *callback, void *context) {
     (void)self; (void)callback; (void)context;
     return 0;
 }
-static ABI int32_t value_type(JValue *const *self) { return *self ? (*self)->type : J_NULL; }
-static ABI const bool *value_boolean(JValue *const *self) { return *self && (*self)->type==J_BOOL ? &(*self)->b : (const bool *)&no_number; }
-static ABI const int64_t *value_integer(JValue *const *self) {
+MOD_DEF int32_t MOD_IMPL(value_type)(JValue *const *self) { return *self ? (*self)->type : J_NULL; }
+MOD_DEF const bool *MOD_IMPL(value_boolean)(JValue *const *self) { return *self && (*self)->type==J_BOOL ? &(*self)->b : (const bool *)&no_number; }
+MOD_DEF const int64_t *MOD_IMPL(value_integer)(JValue *const *self) {
     return *self && ((*self)->type==J_INT || (*self)->type==J_UINT) ? &(*self)->i : &no_number;
 }
-static ABI const double *value_real(JValue *const *self) { return *self && (*self)->type==J_REAL ? &(*self)->r : &no_real; }
-static ABI char *const *value_string(JValue *const *self) { return *self && (*self)->type==J_STRING ? &(*self)->s : &no_string; }
-static ABI JArray *const *value_array(JValue *const *self) { return *self && (*self)->type==J_ARRAY ? &(*self)->a : &no_array; }
-static ABI JObject *const *value_object(JValue *const *self) { return *self && (*self)->type==J_OBJECT ? &(*self)->o : &no_object; }
-static ABI JValue *const *value_member(JValue *const *self, const char *key) {
+MOD_DEF const double *MOD_IMPL(value_real)(JValue *const *self) { return *self && (*self)->type==J_REAL ? &(*self)->r : &no_real; }
+MOD_DEF char *const *MOD_IMPL(value_string)(JValue *const *self) { return *self && (*self)->type==J_STRING ? &(*self)->s : &no_string; }
+MOD_DEF JArray *const *MOD_IMPL(value_array)(JValue *const *self) { return *self && (*self)->type==J_ARRAY ? &(*self)->a : &no_array; }
+MOD_DEF JObject *const *MOD_IMPL(value_object)(JValue *const *self) { return *self && (*self)->type==J_OBJECT ? &(*self)->o : &no_object; }
+MOD_DEF JValue *const *MOD_IMPL(value_member)(JValue *const *self, const char *key) {
     JMember **found=*self && (*self)->type==J_OBJECT ? object_find((*self)->o,key) : NULL;
     return found ? &(*found)->value : &no_value;
 }
-static ABI JValue *const *value_member_string(JValue *const *self, char *const *key) { return value_member(self,*key); }
-static ABI JValue *const *value_element(JValue *const *self, uint64_t index) {
+MOD_DEF JValue *const *MOD_IMPL(value_member_string)(JValue *const *self, char *const *key) { return MOD_IMPL(value_member)(self,*key); }
+MOD_DEF JValue *const *MOD_IMPL(value_element)(JValue *const *self, uint64_t index) {
     const JArray *a=*self && (*self)->type==J_ARRAY ? (*self)->a : NULL;
     return a && index<a->count ? &a->items[index] : &no_value;
 }
-static ABI uint64_t value_count(JValue *const *self) {
+MOD_DEF uint64_t MOD_IMPL(value_count)(JValue *const *self) {
     if (!*self) return 0;
     if ((*self)->type==J_ARRAY) return (*self)->a ? (*self)->a->count : 0;
     if ((*self)->type==J_OBJECT) return (*self)->o ? (*self)->o->count : 0;
     return 0;
 }
-static ABI int32_t value_serialize(JValue *const *self, char **out) {
+MOD_DEF int32_t MOD_IMPL(value_serialize)(JValue *const *self, char **out) {
     JBuffer b={0};
     put_value(&b,*self);
     free(*out); *out=b.data;
     ++serializes;
     return 0;
 }
-static ABI int32_t parser_parse(JValue **out, const char *text, uint64_t size) {
+MOD_DEF int32_t MOD_IMPL(parser_parse)(JValue **out, const char *text, uint64_t size) {
     JText t={text,text+size};
     JValue *v=NULL;
     ++parses;
@@ -357,78 +371,91 @@ static ABI int32_t parser_parse(JValue **out, const char *text, uint64_t size) {
     return 0;
 }
 
-static ABI void array_copy(JArray **self, JArray *const *other) { *self=copy_array(*other); }
-static ABI void array_free(JArray **self) { free_array(*self); *self=NULL; }
-static ABI void array_push_back(JArray **self, JValue *const *v) { array_push(self,copy_value(*v)); }
-static ABI JValue ***array_begin(JValue ***out, JArray *const *self) { *out=*self ? (*self)->items : NULL; return out; }
-static ABI JValue ***array_end(JValue ***out, JArray *const *self) { *out=*self ? (*self)->items+(*self)->count : NULL; return out; }
+MOD_DEF void MOD_IMPL(array_copy)(JArray **self, JArray *const *other) { *self=copy_array(*other); }
+MOD_DEF void MOD_IMPL(array_free)(JArray **self) { free_array(*self); *self=NULL; }
+MOD_DEF void MOD_IMPL(array_push_back)(JArray **self, JValue *const *v) { array_push(self,copy_value(*v)); }
+MOD_DEF JValue ***MOD_IMPL(array_begin)(JValue ***out, JArray *const *self) { *out=*self ? (*self)->items : NULL; return out; }
+MOD_DEF JValue ***MOD_IMPL(array_end)(JValue ***out, JArray *const *self) { *out=*self ? (*self)->items+(*self)->count : NULL; return out; }
 
-static ABI void object_copy(JObject **self, JObject *const *other) { *self=copy_object(*other); }
-static ABI void object_free(JObject **self) { free_object(*self); *self=NULL; }
-static ABI JValue **object_index(JObject **self, char *const *key) { return object_slot(self,*key); }
-static ABI JMember ***object_begin(JMember ***out, JObject *const *self) { *out=*self ? (*self)->items : NULL; return out; }
-static ABI JMember ***object_end(JMember ***out, JObject *const *self) { *out=*self ? (*self)->items+(*self)->count : NULL; return out; }
-static ABI bool object_empty(JObject *const *self) { return !*self || !(*self)->count; }
-static ABI JMember ***object_find_key(JMember ***out, JObject *const *self, char *const *key) {
+MOD_DEF void MOD_IMPL(object_copy)(JObject **self, JObject *const *other) { *self=copy_object(*other); }
+MOD_DEF void MOD_IMPL(object_free)(JObject **self) { free_object(*self); *self=NULL; }
+MOD_DEF JValue **MOD_IMPL(object_index)(JObject **self, char *const *key) { return object_slot(self,*key); }
+MOD_DEF JMember ***MOD_IMPL(object_begin)(JMember ***out, JObject *const *self) { *out=*self ? (*self)->items : NULL; return out; }
+MOD_DEF JMember ***MOD_IMPL(object_end)(JMember ***out, JObject *const *self) { *out=*self ? (*self)->items+(*self)->count : NULL; return out; }
+MOD_DEF bool MOD_IMPL(object_empty)(JObject *const *self) { return !*self || !(*self)->count; }
+MOD_DEF JMember ***MOD_IMPL(object_find_key)(JMember ***out, JObject *const *self, char *const *key) {
     JMember **found=object_find(*self,*key);
-    if (!found) return object_end(out,self);
+    if (!found) return MOD_IMPL(object_end)(out,self);
     *out=found;
     return out;
 }
 
 /* Both iterator kinds are one pointer into the item array. */
-static ABI void iterator_copy(void **self, void *const *other) { *self=*other; }
-static ABI bool iterator_equal(void *const *self, void *const *other) { return *self==*other; }
-static ABI bool iterator_not_equal(void *const *self, void *const *other) { return *self!=*other; }
-static ABI JValue ***array_iterator_next(JValue ***self) { ++*self; return self; }
-static ABI JMember ***object_iterator_next(JMember ***self) { ++*self; return self; }
-static ABI JValue **array_iterator_value(JValue **const *self) { return *self; }
-static ABI JMember *object_iterator_pair(JMember **const *self) { return **self; }
+MOD_DEF void MOD_IMPL(iterator_copy)(void **self, void *const *other) { *self=*other; }
+MOD_DEF bool MOD_IMPL(iterator_equal)(void *const *self, void *const *other) { return *self==*other; }
+MOD_DEF bool MOD_IMPL(iterator_not_equal)(void *const *self, void *const *other) { return *self!=*other; }
+MOD_DEF JValue ***MOD_IMPL(array_iterator_next)(JValue ***self) { ++*self; return self; }
+MOD_DEF JMember ***MOD_IMPL(object_iterator_next)(JMember ***self) { ++*self; return self; }
+MOD_DEF JValue **MOD_IMPL(array_iterator_value)(JValue **const *self) { return *self; }
+MOD_DEF JMember *MOD_IMPL(object_iterator_pair)(JMember **const *self) { return **self; }
 
+#ifdef SANC_NATIVE_JSON
+typedef struct { const char *name; void (*function)(void); } RuntimeExport;
+#endif
 static const RuntimeExport exports[]={
-    {"_ZN3sce4Json11InitializerC1Ev",nothing}, {"_ZN3sce4Json11InitializerD1Ev",nothing},
-    {"_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE",initialize},
-    {"_ZN3sce4Json12MemAllocatorC2Ev",nothing}, {"_ZN3sce4Json12MemAllocatorD2Ev",nothing},
-    {"_ZN3sce4Json12MemAllocator11notifyErrorEimPv",notify_error},
-    {"_ZN3sce4Json6Parser5parseERNS0_5ValueEPKcm",parser_parse},
-    {"_ZN3sce4Json6StringC1Ev",clear_handle}, {"_ZN3sce4Json6StringC1EPKc",string_from_text},
-    {"_ZN3sce4Json6StringC1ERKS1_",string_copy}, {"_ZN3sce4Json6StringaSERKS1_",string_assign},
-    {"_ZN3sce4Json6StringD1Ev",string_free}, {"_ZNK3sce4Json6String5c_strEv",string_c_str},
-    {"_ZNK3sce4Json6String4sizeEv",string_size}, {"_ZNK3sce4Json6String5emptyEv",string_empty},
-    {"_ZNK3sce4Json6StringeqEPKc",string_equals},
-    {"_ZN3sce4Json5ValueC1Ev",clear_handle}, {"_ZN3sce4Json5ValueC1Em",value_from_uint},
-    {"_ZN3sce4Json5ValueC1ERKNS0_6StringE",value_from_string}, {"_ZN3sce4Json5ValueC1ERKNS0_5ArrayE",value_from_array},
-    {"_ZN3sce4Json5ValueC1ERKNS0_6ObjectE",value_from_object}, {"_ZN3sce4Json5ValueD1Ev",value_free},
-    {"_ZN3sce4Json5ValueaSERKS1_",value_assign}, {"_ZN3sce4Json5Value5clearEv",value_free},
-    {"_ZN3sce4Json5Value3setERKNS0_6ObjectE",value_set_object}, {"_ZN3sce4Json5ValueC1ERKS1_",value_copy},
-    {"_ZN3sce4Json5Value3setEb",value_set_bool}, {"_ZN3sce4Json5Value3setEl",value_set_int},
-    {"_ZN3sce4Json5Value3setEm",value_set_uint}, {"_ZN3sce4Json5Value3setEd",value_set_real},
-    {"_ZN3sce4Json5Value3setERKNS0_6StringE",value_set_string}, {"_ZN3sce4Json5Value3setENS0_9ValueTypeE",value_set_type},
-    {"_ZN3sce4Json5Value21setNullAccessCallBackEPFRKS1_NS0_9ValueTypeEPS2_PvES6_",value_null_callback},
-    {"_ZN3sce4Json5Value9serializeERNS0_6StringE",value_serialize},
-    {"_ZNK3sce4Json5Value7getTypeEv",value_type}, {"_ZNK3sce4Json5Value10getBooleanEv",value_boolean},
-    {"_ZNK3sce4Json5Value10getIntegerEv",value_integer}, {"_ZNK3sce4Json5Value11getUIntegerEv",value_integer},
-    {"_ZNK3sce4Json5Value7getRealEv",value_real}, {"_ZNK3sce4Json5Value9getStringEv",value_string},
-    {"_ZNK3sce4Json5Value8getArrayEv",value_array}, {"_ZNK3sce4Json5Value9getObjectEv",value_object},
-    {"_ZNK3sce4Json5Value8getValueERKNS0_6StringE",value_member_string},
-    {"_ZNK3sce4Json5ValueixEPKc",value_member}, {"_ZNK3sce4Json5ValueixEm",value_element},
-    {"_ZNK3sce4Json5Value5countEv",value_count},
-    {"_ZN3sce4Json5ArrayC1Ev",clear_handle}, {"_ZN3sce4Json5ArrayC1ERKS1_",array_copy},
-    {"_ZN3sce4Json5ArrayD1Ev",array_free}, {"_ZN3sce4Json5Array9push_backERKNS0_5ValueE",array_push_back},
-    {"_ZNK3sce4Json5Array5beginEv",array_begin}, {"_ZNK3sce4Json5Array3endEv",array_end},
-    {"_ZN3sce4Json5Array8iteratorD1Ev",nothing}, {"_ZN3sce4Json5Array8iteratorppEv",array_iterator_next},
-    {"_ZNK3sce4Json5Array8iteratorneERKS2_",iterator_not_equal}, {"_ZNK3sce4Json5Array8iteratorptEv",array_iterator_value},
-    {"_ZNK3sce4Json5Array8iteratordeEv",array_iterator_value},
-    {"_ZNK3sce4Json6Object5beginEv",object_begin}, {"_ZNK3sce4Json6Object5emptyEv",object_empty},
-    {"_ZN3sce4Json6Object8iteratorppEv",object_iterator_next},
-    {"_ZN3sce4Json6ObjectC1Ev",clear_handle}, {"_ZN3sce4Json6ObjectC1ERKS1_",object_copy},
-    {"_ZN3sce4Json6ObjectD1Ev",object_free}, {"_ZN3sce4Json6ObjectixERKNS0_6StringE",object_index},
-    {"_ZNK3sce4Json6Object4findERKNS0_6StringE",object_find_key}, {"_ZNK3sce4Json6Object3endEv",object_end},
-    {"_ZN3sce4Json6Object8iteratorC1ERKS2_",iterator_copy}, {"_ZN3sce4Json6Object8iteratorD1Ev",nothing},
-    {"_ZNK3sce4Json6Object8iteratoreqERKS2_",iterator_equal}, {"_ZNK3sce4Json6Object8iteratorneERKS2_",iterator_not_equal},
-    {"_ZNK3sce4Json6Object8iteratorptEv",object_iterator_pair},
+    {"_ZN3sce4Json11InitializerC1Ev",MOD_ENTRY(nothing)}, {"_ZN3sce4Json11InitializerD1Ev",MOD_ENTRY(nothing)},
+    {"_ZN3sce4Json11Initializer10initializeEPKNS0_13InitParameterE",MOD_ENTRY(initialize)},
+    {"_ZN3sce4Json12MemAllocatorC2Ev",MOD_ENTRY(nothing)}, {"_ZN3sce4Json12MemAllocatorD2Ev",MOD_ENTRY(nothing)},
+    {"_ZN3sce4Json12MemAllocator11notifyErrorEimPv",MOD_ENTRY(notify_error)},
+    {"_ZN3sce4Json6Parser5parseERNS0_5ValueEPKcm",MOD_ENTRY(parser_parse)},
+    {"_ZN3sce4Json6StringC1Ev",MOD_ENTRY(clear_handle)}, {"_ZN3sce4Json6StringC1EPKc",MOD_ENTRY(string_from_text)},
+    {"_ZN3sce4Json6StringC1ERKS1_",MOD_ENTRY(string_copy)}, {"_ZN3sce4Json6StringaSERKS1_",MOD_ENTRY(string_assign)},
+    {"_ZN3sce4Json6StringD1Ev",MOD_ENTRY(string_free)}, {"_ZNK3sce4Json6String5c_strEv",MOD_ENTRY(string_c_str)},
+    {"_ZNK3sce4Json6String4sizeEv",MOD_ENTRY(string_size)}, {"_ZNK3sce4Json6String5emptyEv",MOD_ENTRY(string_empty)},
+    {"_ZNK3sce4Json6StringeqEPKc",MOD_ENTRY(string_equals)},
+    {"_ZN3sce4Json5ValueC1Ev",MOD_ENTRY(clear_handle)}, {"_ZN3sce4Json5ValueC1Em",MOD_ENTRY(value_from_uint)},
+    {"_ZN3sce4Json5ValueC1ERKNS0_6StringE",MOD_ENTRY(value_from_string)}, {"_ZN3sce4Json5ValueC1ERKNS0_5ArrayE",MOD_ENTRY(value_from_array)},
+    {"_ZN3sce4Json5ValueC1ERKNS0_6ObjectE",MOD_ENTRY(value_from_object)}, {"_ZN3sce4Json5ValueD1Ev",MOD_ENTRY(value_free)},
+    {"_ZN3sce4Json5ValueaSERKS1_",MOD_ENTRY(value_assign)}, {"_ZN3sce4Json5Value5clearEv",MOD_ENTRY(value_free)},
+    {"_ZN3sce4Json5Value3setERKNS0_6ObjectE",MOD_ENTRY(value_set_object)}, {"_ZN3sce4Json5ValueC1ERKS1_",MOD_ENTRY(value_copy)},
+    {"_ZN3sce4Json5Value3setEb",MOD_ENTRY(value_set_bool)}, {"_ZN3sce4Json5Value3setEl",MOD_ENTRY(value_set_int)},
+    {"_ZN3sce4Json5Value3setEm",MOD_ENTRY(value_set_uint)}, {"_ZN3sce4Json5Value3setEd",MOD_ENTRY(value_set_real)},
+    {"_ZN3sce4Json5Value3setERKNS0_6StringE",MOD_ENTRY(value_set_string)}, {"_ZN3sce4Json5Value3setENS0_9ValueTypeE",MOD_ENTRY(value_set_type)},
+    {"_ZN3sce4Json5Value21setNullAccessCallBackEPFRKS1_NS0_9ValueTypeEPS2_PvES6_",MOD_ENTRY(value_null_callback)},
+    {"_ZN3sce4Json5Value9serializeERNS0_6StringE",MOD_ENTRY(value_serialize)},
+    {"_ZNK3sce4Json5Value7getTypeEv",MOD_ENTRY(value_type)}, {"_ZNK3sce4Json5Value10getBooleanEv",MOD_ENTRY(value_boolean)},
+    {"_ZNK3sce4Json5Value10getIntegerEv",MOD_ENTRY(value_integer)}, {"_ZNK3sce4Json5Value11getUIntegerEv",MOD_ENTRY(value_integer)},
+    {"_ZNK3sce4Json5Value7getRealEv",MOD_ENTRY(value_real)}, {"_ZNK3sce4Json5Value9getStringEv",MOD_ENTRY(value_string)},
+    {"_ZNK3sce4Json5Value8getArrayEv",MOD_ENTRY(value_array)}, {"_ZNK3sce4Json5Value9getObjectEv",MOD_ENTRY(value_object)},
+    {"_ZNK3sce4Json5Value8getValueERKNS0_6StringE",MOD_ENTRY(value_member_string)},
+    {"_ZNK3sce4Json5ValueixEPKc",MOD_ENTRY(value_member)}, {"_ZNK3sce4Json5ValueixEm",MOD_ENTRY(value_element)},
+    {"_ZNK3sce4Json5Value5countEv",MOD_ENTRY(value_count)},
+    {"_ZN3sce4Json5ArrayC1Ev",MOD_ENTRY(clear_handle)}, {"_ZN3sce4Json5ArrayC1ERKS1_",MOD_ENTRY(array_copy)},
+    {"_ZN3sce4Json5ArrayD1Ev",MOD_ENTRY(array_free)}, {"_ZN3sce4Json5Array9push_backERKNS0_5ValueE",MOD_ENTRY(array_push_back)},
+    {"_ZNK3sce4Json5Array5beginEv",MOD_ENTRY(array_begin)}, {"_ZNK3sce4Json5Array3endEv",MOD_ENTRY(array_end)},
+    {"_ZN3sce4Json5Array8iteratorD1Ev",MOD_ENTRY(nothing)}, {"_ZN3sce4Json5Array8iteratorppEv",MOD_ENTRY(array_iterator_next)},
+    {"_ZNK3sce4Json5Array8iteratorneERKS2_",MOD_ENTRY(iterator_not_equal)}, {"_ZNK3sce4Json5Array8iteratorptEv",MOD_ENTRY(array_iterator_value)},
+    {"_ZNK3sce4Json5Array8iteratordeEv",MOD_ENTRY(array_iterator_value)},
+    {"_ZNK3sce4Json6Object5beginEv",MOD_ENTRY(object_begin)}, {"_ZNK3sce4Json6Object5emptyEv",MOD_ENTRY(object_empty)},
+    {"_ZN3sce4Json6Object8iteratorppEv",MOD_ENTRY(object_iterator_next)},
+    {"_ZN3sce4Json6ObjectC1Ev",MOD_ENTRY(clear_handle)}, {"_ZN3sce4Json6ObjectC1ERKS1_",MOD_ENTRY(object_copy)},
+    {"_ZN3sce4Json6ObjectD1Ev",MOD_ENTRY(object_free)}, {"_ZN3sce4Json6ObjectixERKNS0_6StringE",MOD_ENTRY(object_index)},
+    {"_ZNK3sce4Json6Object4findERKNS0_6StringE",MOD_ENTRY(object_find_key)}, {"_ZNK3sce4Json6Object3endEv",MOD_ENTRY(object_end)},
+    {"_ZN3sce4Json6Object8iteratorC1ERKS2_",MOD_ENTRY(iterator_copy)}, {"_ZN3sce4Json6Object8iteratorD1Ev",MOD_ENTRY(nothing)},
+    {"_ZNK3sce4Json6Object8iteratoreqERKS2_",MOD_ENTRY(iterator_equal)}, {"_ZNK3sce4Json6Object8iteratorneERKS2_",MOD_ENTRY(iterator_not_equal)},
+    {"_ZNK3sce4Json6Object8iteratorptEv",MOD_ENTRY(object_iterator_pair)},
 };
-uintptr_t runtime_json_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
+uintptr_t runtime_json_resolve(const char *name) {
+#ifdef SANC_NATIVE_JSON
+    const char *symbol=sanc_import_symbol(name);
+    if (!symbol) return 0;
+    for (size_t i=0;i<sizeof(exports)/sizeof(*exports);++i)
+        if (!strcmp(symbol,exports[i].name)) return (uintptr_t)exports[i].function;
+    return 0;
+#else
+    return RUNTIME_LOOKUP(exports,name);
+#endif
+}
 void runtime_json_report(void) {
     if (parses || serializes) printf("Runtime: Json2 parses=%llu, serializes=%llu\n",(unsigned long long)parses,(unsigned long long)serializes);
 }

@@ -7,7 +7,21 @@
 #include <stdlib.h>
 #include <string.h>
 #include "abi_import.h"
-#if defined(SANC_NATIVE_ABI_SLICE)
+#if defined(SANC_NATIVE_PRODUCTION) && defined(_WIN32)
+#include <windows.h>
+static volatile LONG next_guard_owner=0;
+static __declspec(thread) uint32_t guard_owner;
+static uint64_t sanc_guard_load(uint64_t *p) { return (uint64_t)InterlockedCompareExchange64((volatile LONG64 *)p,0,0); }
+static int sanc_guard_claim(uint64_t *p,uint64_t *expected,uint64_t value) {
+    uint64_t old=(uint64_t)InterlockedCompareExchange64((volatile LONG64 *)p,(LONG64)value,(LONG64)*expected);
+    if(old==*expected) return 1; *expected=old; return 0;
+}
+static void sanc_guard_publish(uint64_t *p) { InterlockedExchange64((volatile LONG64 *)p,1); }
+static void sanc_guard_clear_owner(uint64_t *p) { InterlockedAnd64((volatile LONG64 *)p,(LONG64)UINT64_C(0xffffffff)); }
+#define SANC_GUARD_NEXT() ((uint32_t)InterlockedIncrement(&next_guard_owner))
+#define SANC_GUARD_COUNT(counter) InterlockedIncrement64((volatile LONG64 *)&(counter))
+static void sanc_guard_yield(void) { if(!SwitchToThread()) Sleep(0); }
+#elif defined(SANC_NATIVE_ABI_SLICE)
 #include <atomic>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN

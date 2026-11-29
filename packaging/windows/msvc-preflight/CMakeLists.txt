@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SanctuaryPortMSVCPreflight LANGUAGES C CXX ASM_MASM)
+project(NephalemMSVCPreflight LANGUAGES C CXX ASM_MASM)
 
 # Isolated experiment. Do not add this directory to the production build.
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR
@@ -103,12 +103,12 @@ foreach(target IN ITEMS msvc-runtime-abi msvc-runtime-process msvc-runtime-sync)
 endforeach()
 
 # v0.8.0 migration candidate: real Windows helper, RTC and time source files.
-add_library(sanc-native-win-core STATIC
+add_library(nephalem-native-win-core STATIC
     "${UPSTREAM}/src/compat_win.c"
     "${UPSTREAM}/src/abi/native_recovery.asm")
-set_target_properties(sanc-native-win-core PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
-target_compile_definitions(sanc-native-win-core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(sanc-native-win-core PUBLIC bcrypt)
+set_target_properties(nephalem-native-win-core PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_definitions(nephalem-native-win-core PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_link_libraries(nephalem-native-win-core PUBLIC bcrypt)
 
 add_executable(msvc-runtime-clock
     "${UPSTREAM}/src/abi/native_memory_slice.cpp"
@@ -123,7 +123,7 @@ set_source_files_properties("${UPSTREAM}/src/runtime_rtc.c" "${UPSTREAM}/src/run
 target_compile_definitions(msvc-runtime-clock PRIVATE SANC_NATIVE_CLOCK_SLICE=1 _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX)
 target_include_directories(msvc-runtime-clock PRIVATE "${UPSTREAM}/src/abi")
 target_compile_options(msvc-runtime-clock PRIVATE "$<$<COMPILE_LANGUAGE:ASM_MASM>:/I${UPSTREAM}/src/abi>")
-target_link_libraries(msvc-runtime-clock PRIVATE sanc-native-win-core)
+target_link_libraries(msvc-runtime-clock PRIVATE nephalem-native-win-core)
 foreach(fixture IN ITEMS resolver calendar filetime clock)
     add_test(NAME msvc-clock-${fixture} COMMAND msvc-runtime-clock ${fixture})
 endforeach()
@@ -131,7 +131,7 @@ endforeach()
 add_executable(msvc-runtime-recovery runtime_recovery_test.cpp runtime_recovery_guest.asm)
 target_include_directories(msvc-runtime-recovery PRIVATE "${UPSTREAM}/src")
 target_compile_definitions(msvc-runtime-recovery PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-target_link_libraries(msvc-runtime-recovery PRIVATE sanc-native-win-core)
+target_link_libraries(msvc-runtime-recovery PRIVATE nephalem-native-win-core)
 foreach(fixture IN ITEMS roundtrip threads registers teb veh)
     add_test(NAME msvc-recovery-${fixture} COMMAND msvc-runtime-recovery ${fixture})
     set_tests_properties(msvc-recovery-${fixture} PROPERTIES TIMEOUT 30)

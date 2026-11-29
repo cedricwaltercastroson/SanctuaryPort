@@ -345,7 +345,7 @@ static IR::Value IsMbcntWithExec(IR::Value value, bool is_hi, IR::U1 exec) {
     }
     IR::Inst* prod = inst->Arg(0).Inst();
     if (prod->GetOpcode() != IR::Opcode::CompositeExtractU32x2 || prod->Arg(0).IsImmediate() ||
-        prod->Arg(1).U32() != is_hi) {
+        prod->Arg(1).U32() != static_cast<u32>(is_hi)) {
         return {};
     }
     prod = prod->Arg(0).Inst();

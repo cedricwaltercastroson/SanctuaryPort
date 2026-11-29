@@ -3,7 +3,10 @@
 #define SANCTUARY_GUEST_CALLBACKS_H
 #include <stdint.h>
 // Fixed signatures only. Unknown guest addresses must never be called as MSVC pointers.
-#if defined(SANC_NATIVE_ABI_SLICE)
+#if defined(SANC_NATIVE_PRODUCTION)
+#include "native_module.h"
+#define SANC_CB_HOST SANC_MODULE_DEF
+#elif defined(SANC_NATIVE_ABI_SLICE)
 #if defined(_MSC_VER)
 #define SANC_CB_HOST extern "C"
 #elif defined(__clang__) && defined(__x86_64__)
@@ -11,6 +14,8 @@
 #else
 #error Unsupported native ABI compiler
 #endif
+#endif
+#if defined(SANC_NATIVE_ABI_SLICE) || defined(SANC_NATIVE_PRODUCTION)
 SANC_CB_HOST void sanc_call_guest_void0(uintptr_t address);
 SANC_CB_HOST void sanc_call_guest_void1(uintptr_t address, void *argument);
 #undef SANC_CB_HOST

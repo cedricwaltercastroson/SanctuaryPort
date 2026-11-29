@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+SANC_CONTENT_EXPORT("g8cM39EUZ6o#libSceSysmodule", module_load, 1)
+SANC_CONTENT_EXPORT("hHrGoGoNf+s#libSceSysmodule", module_load_internal_arg, 5)
+SANC_CONTENT_EXPORT("fMP5NHUOaMk#libSceSysmodule", module_loaded, 1)
+SANC_CONTENT_EXPORT("eR2bZFAAU0Q#libSceSysmodule", module_unload, 1)
+SANC_CONTENT_EXPORT("R9lA82OraNs#libSceAppContent", content_init, 2)
+SANC_CONTENT_EXPORT("99b82IKXpH4#libSceAppContent", param_int, 2)
+SANC_CONTENT_EXPORT("xnd8BJzAxmk#libSceAppContent", addon_list, 4)
+SANC_CONTENT_EXPORT("VANhIWcqYak#libSceAppContent", addon_mount, 3)
+SANC_CONTENT_EXPORT("3rHWaV-1KC4#libSceAppContent", addon_unmount, 1)

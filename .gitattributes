@@ -1,2 +1,4 @@
 # git apply needs the patches byte-exact with the LF sources they change, on any core.autocrlf.
 *.patch text eol=lf
+# MSYS2 executes these scripts directly; CRLF breaks Bash on Windows.
+*.sh text eol=lf

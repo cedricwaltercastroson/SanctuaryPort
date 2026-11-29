@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Startup graphics options of sanctuary.ini (gpu/shim/sanctuary_graphics.h) for run.py.
 
-The in-game menu and the launcher write them; run.py turns them into game patches and
+The launcher and runtime write them; run.py turns them into game patches and
 environment variables at every start, so "Apply and restart" uses the new values. After a
 restart the game confirms them (restart_unconfirmed=0) once it shows frames; when a launch
 never did, the next start goes back to the last confirmed values.
@@ -83,11 +83,11 @@ FRAME_WAIT_30 = 33367
 def read_ini(path):
     values = {}
     try:
-        lines = Path(path).read_text(encoding='utf-8').splitlines()
+        lines = Path(path).read_text(encoding='utf-8-sig').splitlines()
     except OSError:
         return values
     for line in lines:
-        if '=' in line and not line.lstrip().startswith('#'):
+        if '=' in line and not line.lstrip().startswith(('#', ';')):
             key, value = line.split('=', 1)
             values[key.strip()] = value.strip()
     return values
@@ -97,12 +97,12 @@ def write_keys(path, updates):
     """Rewrites `updates` in place and appends missing keys, keeping every other line."""
     path = Path(path)
     try:
-        lines = path.read_text(encoding='utf-8').splitlines()
+        lines = path.read_text(encoding='utf-8-sig').splitlines()
     except OSError:
-        lines = ['# sanctuary settings (in-game menu: Insert / R3+L2)']
+        lines = ['# NEPHALEM settings (launcher)']
     done, out = set(), []
     for line in lines:
-        key = line.split('=', 1)[0].strip() if '=' in line and not line.lstrip().startswith('#') else None
+        key = line.split('=', 1)[0].strip() if '=' in line and not line.lstrip().startswith(('#', ';')) else None
         if key in updates:
             out.append(f'{key}={updates[key]}')
             done.add(key)
@@ -196,6 +196,33 @@ def custom_resolution(name):
     return width, height
 
 
+def match_display_resolution(current, desktop):
+    """Match the desktop's exact aspect without increasing the configured pixel budget.
+
+    The game accepts even dimensions only. Use integer multiples of the reduced
+    desktop ratio so no aspect approximation or presentation stretch is needed.
+    Unsupported modes (including portrait) leave the existing settings alone.
+    """
+    target = custom_resolution(desktop)
+    size = resolution_size(current)
+    if not target or not size or min(size) <= 0:
+        return None
+    w, h = target
+    if size[0] * h == size[1] * w:
+        return current
+    divisor = math.gcd(w, h)
+    unit_w, unit_h = w // divisor, h // divisor
+    if unit_w % 2 or unit_h % 2:
+        unit_w, unit_h = unit_w * 2, unit_h * 2
+    budget = min(size[0] * size[1], w * h)
+    scale = math.isqrt(budget // (unit_w * unit_h))
+    candidate = (unit_w * scale, unit_h * scale)
+    name = f'{candidate[0]}x{candidate[1]}'
+    if not custom_resolution(name):
+        return None
+    return next((key for key in RESOLUTIONS if resolution_size(key) == candidate), name)
+
+
 def startup_options(ini, extra=()):
     """The startup options, normalized; unknown values fall back to the defaults. `extra`: the
     resolutions of the enabled mods (a mod that is off leaves its resolution out: native). A render
@@ -210,7 +237,7 @@ def startup_options(ini, extra=()):
     return options
 
 
-def prepare(config, state_path, extra=()):
+def prepare(config, state_path, extra=(), display_size=None, *, fixed_native_budget=False):
     """(options, reverted): the startup options of this launch, restoring the last confirmed
     ones when the previous launch after a restart never confirmed its own."""
     ini = read_ini(config)
@@ -219,6 +246,18 @@ def prepare(config, state_path, extra=()):
         state = json.loads(Path(state_path).read_text(encoding='utf-8'))
     except (OSError, ValueError):
         pass
+    if not isinstance(state, dict):
+        state = {}
+    # Native NEPHALEM owns resolution, not the INI. Cache only a measured desktop,
+    # never a manual render size. Recovery can restore other startup settings but
+    # must not override the current automatically selected aspect.
+    automatic_display = None
+    automatic_resolution = None
+    if fixed_native_budget:
+        automatic_display = display_size or state.get('automatic_display')
+        automatic_resolution = match_display_resolution('native', automatic_display)
+        if not automatic_resolution:
+            raise ValueError('no supported primary desktop measurement; automatic resolution cannot be selected')
     options = startup_options(ini, extra)
     reverted = False
     if ini.get('restart_unconfirmed') == '1':
@@ -230,7 +269,29 @@ def prepare(config, state_path, extra=()):
         else:
             state['attempt'] = True
     else:
-        state = {'last_good': options, 'attempt': False}
+        state = {'last_good': options.copy(), 'attempt': False}
+    if fixed_native_budget:
+        state['automatic_display'] = automatic_display
+        matched = automatic_resolution
+        changed = matched != options['render_resolution']
+        if changed and not reverted:
+            state['attempt'] = True
+        # Record the measured desktop before updating the compatibility INI.
+        Path(state_path).write_text(json.dumps(state, indent=2), encoding='utf-8')
+        if changed or ini.get('render_resolution') != matched:
+            updates = {'render_resolution': matched}
+            if changed and not reverted:
+                updates['restart_unconfirmed'] = '1'
+            write_keys(config, updates)
+        options['render_resolution'] = matched
+    elif display_size and not reverted:
+        # Keep upstream recovery behaviour for non-NEPHALEM hosts.
+        matched = match_display_resolution(options['render_resolution'], display_size)
+        if matched and matched != options['render_resolution']:
+            state['attempt'] = True
+            Path(state_path).write_text(json.dumps(state, indent=2), encoding='utf-8')
+            write_keys(config, {'render_resolution': matched, 'restart_unconfirmed': '1'})
+            options['render_resolution'] = matched
     Path(state_path).write_text(json.dumps(state, indent=2), encoding='utf-8')
     return options, reverted
 
@@ -501,12 +562,15 @@ def coop_effects_names(names, ini):
     return names + [COOP_EFFECTS] if ini.get('coop_full_effects') == '1' else names
 
 
-def pc_camera_zoom_names(names, ini):
-    """The patch list with the PC Camera Zoom patch only for sanctuary.ini pc_camera_zoom=1
-    (a list that names it without the option loses it): without it the console keeps its closer
-    default, Retro and wide camera observers."""
+def pc_camera_zoom_names(names, ini, *, default=False):
+    """Select the existing signature-checked camera patch; an explicit INI value wins.
+
+    The native NEPHALEM launcher defaults to PC-distance framing. Other launchers keep
+    their upstream opt-in behavior. A stale patch selection never overrides the option.
+    """
     names = [n for n in names if n != PC_CAMERA_ZOOM]
-    return names + [PC_CAMERA_ZOOM] if ini.get('pc_camera_zoom') == '1' else names
+    enabled = ini.get('pc_camera_zoom', '1' if default else '0') == '1'
+    return names + [PC_CAMERA_ZOOM] if enabled else names
 
 
 def restrict_to_available(names, available):

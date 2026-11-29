@@ -10,9 +10,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Port version
-      description: Shown in the launcher title bar (e.g. v0.7.6)
-      placeholder: v0.7.6
+      label: NEPHALEM version / source revision
+      description: Include the launcher version and Git revision if available.
+      placeholder: Launcher version and Git revision
     validations:
       required: true
 
@@ -54,8 +54,8 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: user/last_run.log or user/last_crash.log
-      description: "After a crash, attach user/last_crash.log (written automatically). For other problems, turn on Advanced > Troubleshooting > Save a log of each start in the launcher, play until it happens, and attach user/last_run.log (drag and drop it here)."
+      label: Relevant sanitized logs
+      description: "Use View log in the launcher for Nephalem-launch.log if available. Remove personal paths or other sensitive information before posting. Do not attach game files."
     validations:
       required: false
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// sanctuary: user settings changed at run time from the in-game menu (sanctuary_overlay.h) and kept
-// in sanctuary.ini (SANCTUARY_CONFIG overrides the path). Environment variables override the file at
-// start. Readers load the atomics every frame; writers are the menu and Load().
+// NEPHALEM runtime settings from sanctuary.ini (SANCTUARY_CONFIG overrides the path).
+// Environment variables override the file at start. Readers load the atomics every frame.
 
 #pragma once
 
@@ -30,6 +29,7 @@ inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 struct Values {
     std::atomic<int> upscaler{UpscalerOff}; ///< SanctuaryPort: experimental, off unless chosen
     std::atomic<int> preset{NativeAA};
+    std::atomic<int> fsr3_active_version{0}; ///< actual successful dispatch, not saved
     std::atomic<bool> sharpen{true};
     std::atomic<float> sharpness{0.3f};
     std::atomic<bool> jitter{true};
@@ -45,10 +45,9 @@ struct Values {
     std::atomic<bool> show_fps{false};
     /// Performance overlay (sanctuary_perf_stats.h): items shown, font size and background opacity
     /// in percent, corner (0 top left, 1 top right, 2 bottom left, 3 bottom right), layout
-    /// (0 one line, 1 one item per line). menu_tab: the menu's last tab.
+    /// (0 one line, 1 one item per line).
     std::atomic<unsigned> overlay_items{7};
     std::atomic<int> overlay_scale{100}, overlay_corner{1}, overlay_opacity{50}, overlay_layout{0};
-    std::atomic<int> menu_tab{0};
     // Graphics (sanctuary_graphics.h). Live: applied on the next frame.
     std::atomic<int> display_mode{0};
     std::atomic<bool> vsync{true};
@@ -62,6 +61,8 @@ struct Values {
     /// sanctuary.ini `gtao` (off, low, high). Live, opt-in, falls back to stock SSAO.
     std::atomic<int> gtao{GtaoOff};
     std::atomic<int> rcas_strength{75};
+    // Launcher-owned SDR output adjustments; 100% is neutral.
+    std::atomic<int> colour_brightness{100}, colour_gamma{100}, colour_saturation{100};
     /// Set by the presenter: sharpening ran on the last frame (it needs FSR 1 when the game's
     /// image is smaller than the window).
     std::atomic<bool> rcas_applied{false};
@@ -131,7 +132,7 @@ int RenderPreset();
 bool ResolutionNeedsRestart();
 /// A startup graphics option differs from the one this launch started with.
 bool GraphicsNeedRestart();
-/// Writes the file (menu changes).
+/// Writes runtime settings while preserving launcher configuration.
 void Save();
 
 /// Render resolution divisor of a preset (1.0 native, 1.5 quality, ...).

@@ -1,0 +1,11 @@
+; SPDX-License-Identifier: GPL-2.0-only
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_init, sanc_host_pad_pad_init, 0
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_open, sanc_host_pad_pad_open, 4
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_close, sanc_host_pad_pad_close, 1
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_read_state, sanc_host_pad_pad_read_state, 2
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_read, sanc_host_pad_pad_read, 3
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_info, sanc_host_pad_pad_info, 2
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_vibration, sanc_host_pad_pad_vibration, 2
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_ok_handle, sanc_host_pad_pad_ok_handle, 1
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_ok_handle_flag, sanc_host_pad_pad_ok_handle_flag, 2
+SANC_SCALAR_BRIDGE sanc_guest_pad_pad_light_bar, sanc_host_pad_pad_light_bar, 2

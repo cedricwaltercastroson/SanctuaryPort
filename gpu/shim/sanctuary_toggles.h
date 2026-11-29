@@ -6,7 +6,11 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#ifdef _WIN32
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+#include "../../src/abi/native_recovery_contract.h"
+#include <intrin.h>
+using sigjmp_buf = SancRecoveryBuffer;
+#elif defined(_WIN32)
 // sanctuary (Windows): no signals. The loader's exception handler resumes the faulting thread
 // in sanctuary_longjmp (src/compat_win.c: no unwinding through the faulting frames).
 typedef unsigned long long sigjmp_buf[32];
@@ -16,7 +20,11 @@ extern "C" __attribute__((returns_twice)) int sanctuary_setjmp(sigjmp_buf buffer
 
 extern "C" std::uint64_t runtime_disabled_optimizations;
 /// Recovery point for speculative guest memory reads on this thread (runtime_memory.c).
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+extern "C" __declspec(thread) sigjmp_buf* runtime_fault_recover;
+#else
 extern "C" __thread sigjmp_buf* runtime_fault_recover;
+#endif
 
 namespace SanctuaryToggle {
 enum : std::uint64_t {
@@ -75,7 +83,14 @@ enum : std::uint64_t {
     // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {
+#if defined(SANC_NATIVE_GPU_ABI) && defined(_MSC_VER) && !defined(__clang__)
+    // Match runtime_memory.c's Interlocked stores to this shared C symbol.
+    const auto value = _InterlockedCompareExchange64(
+        reinterpret_cast<volatile long long*>(&runtime_disabled_optimizations), 0, 0);
+    return (static_cast<std::uint64_t>(value) & bit) != 0;
+#else
     return (__atomic_load_n(&runtime_disabled_optimizations, __ATOMIC_RELAXED) & bit) != 0;
+#endif
 }
 } // namespace SanctuaryToggle
 

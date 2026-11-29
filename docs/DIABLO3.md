@@ -1,5 +1,11 @@
 # Diablo III (CUSA00242) — technical notes
 
+> Historical SanctuaryPort technical reference. NEPHALEM currently targets
+> CUSA00242 update 01.47 (2.7.7) on native Windows. Version comparisons, manual
+> resolution selections, menu instructions and performance figures below describe
+> upstream behaviour, not current NEPHALEM support or benchmarks. For current
+> settings and build instructions, see the [NEPHALEM README](../README.md).
+
 Diablo III on PS4: the Brazilian release CUSA00243 with its 1.47 update (Eternal Collection, client
 2.7.7) and the US Reaper of Souls – Ultimate Evil Edition 1.00 (CUSA00242). This file covers what
 the port adds on top of the shared runtime (`src/`), GPU core (`gpu/`) and launcher
@@ -374,8 +380,10 @@ The PS4 archives ship both the console and PC `Observer` definitions (`ClientCom
 - Wide / zoomed-out scenes and local co-op spread: `console_wide.obs` (distance 98.00, pitch
   42.21°) vs PC `wide.obs` (distance 129.00, pitch 45.00°).
 
-`pc_camera_zoom=1` in sanctuary.ini (launcher Graphics > More options > PC camera zoom; off by default,
-applied at start) makes `run.py` add `PC Camera Zoom`.
+`pc_camera_zoom=1` in sanctuary.ini (upstream launcher Graphics > More options > PC camera zoom;
+applied at start) makes `run.py` add `PC Camera Zoom`. Native Windows NEPHALEM defaults to this
+patch for Diablo III 1.47 when the key is absent; `pc_camera_zoom=0` explicitly restores the console
+camera. Other launchers remain opt-in.
 
 In 1.47/1.46 it is a view dolly, after d3hack's `ViewDolly`: the game's own camera is left as it is
 (the console observers, their follow, teleports) and only its eye is moved back along the view

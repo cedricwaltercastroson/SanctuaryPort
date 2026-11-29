@@ -1,0 +1,13 @@
+; SPDX-License-Identifier: GPL-2.0-only
+.code
+include scalar_bridge.inc
+SANC_SCALAR_BRIDGE sanc_guest_module_load, sanc_host_module_load, 1
+SANC_SCALAR_BRIDGE sanc_guest_module_load_internal_arg, sanc_host_module_load_internal_arg, 5
+SANC_SCALAR_BRIDGE sanc_guest_module_loaded, sanc_host_module_loaded, 1
+SANC_SCALAR_BRIDGE sanc_guest_module_unload, sanc_host_module_unload, 1
+SANC_SCALAR_BRIDGE sanc_guest_content_init, sanc_host_content_init, 2
+SANC_SCALAR_BRIDGE sanc_guest_param_int, sanc_host_param_int, 2
+SANC_SCALAR_BRIDGE sanc_guest_addon_list, sanc_host_addon_list, 4
+SANC_SCALAR_BRIDGE sanc_guest_addon_mount, sanc_host_addon_mount, 3
+SANC_SCALAR_BRIDGE sanc_guest_addon_unmount, sanc_host_addon_unmount, 1
+END

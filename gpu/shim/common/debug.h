@@ -1,7 +1,12 @@
 // sanctuary: shadPS4 debug/profiler helpers without Tracy.
 #pragma once
 #include <tracy/Tracy.hpp>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define BREAKPOINT __debugbreak
+#else
 #define BREAKPOINT __builtin_trap
+#endif
 static inline bool IsProfilerConnected() { return false; }
 #define TRACY_GPU_ENABLED 0
 #define CUSTOM_LOCK(type, varname) type varname

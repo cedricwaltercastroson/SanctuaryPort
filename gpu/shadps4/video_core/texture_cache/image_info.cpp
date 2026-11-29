@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <limits>
+
 #include "common/assert.h"
 #include "core/libraries/kernel/process.h"
 #include "core/libraries/videoout/buffer.h"
@@ -15,6 +17,17 @@ namespace VideoCore {
 using namespace Vulkan;
 using Libraries::VideoOut::TilingMode;
 using VideoOutFormat = Libraries::VideoOut::PixelFormat;
+
+// Guest image sizes and mip offsets are 32-bit. Check before narrowing rather
+// than silently wrapping a render target or mip slice size.
+static u32 CheckedGuestImageSize(size_t slice_size, u32 layers) {
+    constexpr auto max_size = std::numeric_limits<u32>::max();
+    if (slice_size > max_size || (layers != 0 && slice_size > max_size / layers)) {
+        UNREACHABLE_MSG("Guest image size exceeds 32-bit range: slice={}, layers={}",
+                        slice_size, layers);
+    }
+    return static_cast<u32>(slice_size * layers);
+}
 
 static vk::Format ConvertPixelFormat(const VideoOutFormat format) {
     switch (format) {
@@ -75,9 +88,9 @@ ImageInfo::ImageInfo(const AmdGpu::ColorBuffer& buffer, AmdGpu::CbDbExtent hint)
         guest_size = buffer.GetColorSliceSize() * resources.layers;
         mips_layout[0] = MipInfo(guest_size, pitch, buffer.Height(), 0);
     } else {
-        std::tie(std::ignore, std::ignore, guest_size) =
-            ImageSizeLinearAligned(pitch, size.height, num_bits, guest_samples);
-        guest_size *= resources.layers;
+        const auto slice_size =
+            std::get<2>(ImageSizeLinearAligned(pitch, size.height, num_bits, guest_samples));
+        guest_size = CheckedGuestImageSize(slice_size, resources.layers);
         mips_layout[0] = MipInfo(guest_size, pitch, size.height, 0);
     }
     alt_tile = Libraries::Kernel::sceKernelIsNeoMode() && buffer.info.alt_tile_mode;
@@ -110,9 +123,9 @@ ImageInfo::ImageInfo(const AmdGpu::DepthBuffer& buffer, u32 num_slices, VAddr ht
         guest_size = buffer.GetDepthSliceSize() * resources.layers;
         mips_layout[0] = MipInfo(guest_size, pitch, buffer.Height(), 0);
     } else {
-        std::tie(std::ignore, std::ignore, guest_size) =
-            ImageSizeLinearAligned(pitch, size.height, num_bits, guest_samples);
-        guest_size *= resources.layers;
+        const auto slice_size =
+            std::get<2>(ImageSizeLinearAligned(pitch, size.height, num_bits, guest_samples));
+        guest_size = CheckedGuestImageSize(slice_size, resources.layers);
         mips_layout[0] = MipInfo(guest_size, pitch, size.height, 0);
     }
 }
@@ -174,8 +187,11 @@ void ImageInfo::UpdateSize() {
 
         auto& mip_info = mips_layout[mip];
         if (array_mode == AmdGpu::ArrayMode::ArrayLinearAligned) {
-            std::tie(mip_info.pitch, mip_info.height, mip_info.size) =
+            const auto [aligned_pitch, aligned_height, slice_size] =
                 ImageSizeLinearAligned(mip_w, mip_h, num_bits, guest_samples);
+            mip_info.pitch = aligned_pitch;
+            mip_info.height = aligned_height;
+            mip_info.size = CheckedGuestImageSize(slice_size, 1);
         } else if (array_mode == AmdGpu::ArrayMode::ArrayLinearGeneral) {
             UNREACHABLE_MSG("Unhandled array mode: ArrayLinearGeneral");
         } else {
@@ -186,11 +202,17 @@ void ImageInfo::UpdateSize() {
             mip_d += (-mip_d) & (thickness - 1);
             if (AmdGpu::IsMacroTiled(array_mode)) {
                 ASSERT(!props.is_block);
-                std::tie(mip_info.pitch, mip_info.height, mip_info.size) = ImageSizeMacroTiled(
+                const auto [aligned_pitch, aligned_height, slice_size] = ImageSizeMacroTiled(
                     mip_w, mip_h, thickness, num_bits, guest_samples, tile_mode, mip, alt_tile);
+                mip_info.pitch = aligned_pitch;
+                mip_info.height = aligned_height;
+                mip_info.size = CheckedGuestImageSize(slice_size, 1);
             } else {
-                std::tie(mip_info.pitch, mip_info.height, mip_info.size) =
+                const auto [aligned_pitch, aligned_height, slice_size] =
                     ImageSizeMicroTiled(mip_w, mip_h, thickness, num_bits, guest_samples);
+                mip_info.pitch = aligned_pitch;
+                mip_info.height = aligned_height;
+                mip_info.size = CheckedGuestImageSize(slice_size, 1);
             }
         }
         if (props.is_block) {

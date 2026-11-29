@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <!-- Bound the shared compiler pool to the tested 16-process budget.
+       Use Rebuild-Nephalem.ps1 for one-project-at-a-time full rebuilds. -->
+  <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.vcxproj'">
+    <NephalemCompilerLimit Condition="'$(NephalemCompilerLimit)' == ''">8</NephalemCompilerLimit>
+    <UseMultiToolTask>true</UseMultiToolTask>
+    <EnforceProcessCountAcrossBuilds>true</EnforceProcessCountAcrossBuilds>
+    <MultiProcMaxCount>$(NephalemCompilerLimit)</MultiProcMaxCount>
+    <CL_MPCount>$(NephalemCompilerLimit)</CL_MPCount>
+    <CL_MP>true</CL_MP>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(MSBuildProjectExtension)' == '.vcxproj'">
+    <ClCompile>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

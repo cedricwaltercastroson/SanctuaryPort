@@ -639,7 +639,7 @@ namespace half_float
 			if(builtin_isinf(value))
 				return hbits | 0x7C00;
 			int exp;
-			std::frexp(value, &exp);
+			(void)std::frexp(value, &exp);
 			if(exp > 16)
 			{
 				if(R == std::round_toward_infinity)

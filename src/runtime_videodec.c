@@ -2,6 +2,22 @@
  * Structures, sizes and the resource estimate follow shadPS4's videodec (GPL-2.0-or-later);
  * pictures larger than the game's frame buffer are an error code instead of an overflow. */
 #include "runtime.h"
+#if defined(SANC_NATIVE_VIDEODEC)
+#include "abi/native_module.h"
+#define MOD_DEF SANC_MODULE_DEF
+#define MOD_ENTRY(n) sanc_guest_videodec_##n
+void sanc_guest_videodec_videodec_query(void);
+void sanc_guest_videodec_videodec_create(void);
+void sanc_guest_videodec_videodec_decode(void);
+void sanc_guest_videodec_videodec_flush(void);
+void sanc_guest_videodec_videodec_reset(void);
+void sanc_guest_videodec_videodec_delete(void);
+#include "abi/videodec_host_names.h"
+#else
+#define MOD_DEF static ABI
+#define MOD_ENTRY(n) n
+#endif
+
 #include "gpu/sanctuarygpu.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +71,7 @@ typedef struct { AVCodecContext *codec; AVPacket *packet; AVFrame *frame, *nv12;
 
 static uint32_t align(uint32_t value, uint32_t to) { return (value+to-1)&~(to-1); }
 
-static ABI int32_t videodec_query(const ConfigInfo *config, ResourceInfo *out) {
+MOD_DEF int32_t videodec_query(const ConfigInfo *config, ResourceInfo *out) {
     if (!config || !out) return ERR_ARGUMENT_POINTER;
     if (config->this_size!=sizeof(*config) || out->this_size!=sizeof(*out)) return ERR_STRUCT_SIZE;
     int32_t width=config->max_frame_width, height=config->max_frame_height;
@@ -70,7 +86,7 @@ static ABI int32_t videodec_query(const ConfigInfo *config, ResourceInfo *out) {
     out->frame_buffer_alignment=0x100;
     return 0;
 }
-static ABI int32_t videodec_create(const ConfigInfo *config, const ResourceInfo *resource, Ctrl *out) {
+MOD_DEF int32_t videodec_create(const ConfigInfo *config, const ResourceInfo *resource, Ctrl *out) {
     if (!config || !resource || !out) return ERR_ARGUMENT_POINTER;
     if (config->this_size!=sizeof(*config) || resource->this_size!=sizeof(*resource)) return ERR_STRUCT_SIZE;
     const AVCodec *codec=avcodec_find_decoder(AV_CODEC_ID_H264);
@@ -141,7 +157,7 @@ static int32_t check(Ctrl *ctrl, FrameBuffer *buffer, PictureInfo *info) {
     info->is_valid=0;
     return 0;
 }
-static ABI int32_t videodec_decode(Ctrl *ctrl, const InputData *input, FrameBuffer *buffer, PictureInfo *info) {
+MOD_DEF int32_t videodec_decode(Ctrl *ctrl, const InputData *input, FrameBuffer *buffer, PictureInfo *info) {
     if (!input) return ERR_ARGUMENT_POINTER;
     int32_t r=check(ctrl,buffer,info);
     if (r) return r;
@@ -157,20 +173,20 @@ static ABI int32_t videodec_decode(Ctrl *ctrl, const InputData *input, FrameBuff
     return sent<0 ? ERR_API_FAIL : receive(d,buffer,info);
 }
 /* One buffered picture per call; the game calls it until no picture comes back. */
-static ABI int32_t videodec_flush(Ctrl *ctrl, FrameBuffer *buffer, PictureInfo *info) {
+MOD_DEF int32_t videodec_flush(Ctrl *ctrl, FrameBuffer *buffer, PictureInfo *info) {
     int32_t r=check(ctrl,buffer,info);
     if (r) return r;
     Decoder *d=ctrl->handle;
     avcodec_send_packet(d->codec,NULL); /* AVERROR_EOF once draining: the rest still comes out */
     return receive(d,buffer,info);
 }
-static ABI int32_t videodec_reset(Ctrl *ctrl) {
+MOD_DEF int32_t videodec_reset(Ctrl *ctrl) {
     if (!ctrl) return ERR_ARGUMENT_POINTER;
     if (!ctrl->handle) return ERR_HANDLE;
     avcodec_flush_buffers(((Decoder *)ctrl->handle)->codec);
     return 0;
 }
-static ABI int32_t videodec_delete(Ctrl *ctrl) {
+MOD_DEF int32_t videodec_delete(Ctrl *ctrl) {
     if (!ctrl) return ERR_ARGUMENT_POINTER;
     Decoder *d=ctrl->handle;
     if (!d) return ERR_HANDLE;
@@ -182,8 +198,8 @@ static ABI int32_t videodec_delete(Ctrl *ctrl) {
 }
 
 static const RuntimeExport exports[]={
-    {"sceVideodecQueryResourceInfo",videodec_query}, {"sceVideodecCreateDecoder",videodec_create},
-    {"sceVideodecDecode",videodec_decode}, {"sceVideodecFlush",videodec_flush},
-    {"sceVideodecReset",videodec_reset}, {"sceVideodecDeleteDecoder",videodec_delete},
+    {"sceVideodecQueryResourceInfo",MOD_ENTRY(videodec_query)}, {"sceVideodecCreateDecoder",MOD_ENTRY(videodec_create)},
+    {"sceVideodecDecode",MOD_ENTRY(videodec_decode)}, {"sceVideodecFlush",MOD_ENTRY(videodec_flush)},
+    {"sceVideodecReset",MOD_ENTRY(videodec_reset)}, {"sceVideodecDeleteDecoder",MOD_ENTRY(videodec_delete)},
 };
 uintptr_t runtime_videodec_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }

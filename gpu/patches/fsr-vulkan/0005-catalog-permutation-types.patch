@@ -1,0 +1,26 @@
+From: NEPHALEM
+Subject: [PATCH] Use consistent unsigned catalog permutation types
+
+--- a/src/ffx_vk_fsr3_3_1_5_catalog.c
++++ b/src/ffx_vk_fsr3_3_1_5_catalog.c
+@@ -1,8 +1,8 @@
+ /* Copyright (c) 2026 Q2RTX FSR Vulkan contributors SPDX-License-Identifier: MIT */
+ #include "ffx_vk_fsr3_3_1_5_catalog.h"
+ 
+-enum { LANCZOS = 1u, HDR = 2u, LOW_RES_MV = 4u, SHARPEN = 32u };
+-enum { BASE = LANCZOS | HDR | LOW_RES_MV };
++enum { LANCZOS = 1u, HDR = 2u, LOW_RES_MV = 4u, SHARPEN = 32u,
++       BASE = LANCZOS | HDR | LOW_RES_MV };
+ 
+ FfxVkPortableResult ffxVkFsr3_3_1_5GetModule(
+     uint32_t pass, uint32_t permutation, FfxVkFsr3_3_1_5Module* outModule)
+@@ -19,7 +19,8 @@
+         return FFX_VK_PORTABLE_ERROR_INVALID_POINTER;
+     if (pass >= sizeof(modules) / sizeof(modules[0]))
+         return FFX_VK_PORTABLE_ERROR_UNSUPPORTED;
+-    if (permutation != (pass == 7u ? BASE | SHARPEN : BASE))
++    const uint32_t expected = (uint32_t)(pass == 7u ? BASE | SHARPEN : BASE);
++    if (permutation != expected)
+         return FFX_VK_PORTABLE_ERROR_UNSUPPORTED;
+     outModule->filename = modules[pass];
+     outModule->expectedPermutation = permutation;

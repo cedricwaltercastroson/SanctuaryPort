@@ -1,0 +1,7 @@
+; SPDX-License-Identifier: GPL-2.0-only
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_query, sanc_host_videodec_videodec_query, 2
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_create, sanc_host_videodec_videodec_create, 3
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_decode, sanc_host_videodec_videodec_decode, 4
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_flush, sanc_host_videodec_videodec_flush, 3
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_reset, sanc_host_videodec_videodec_reset, 1
+SANC_SCALAR_BRIDGE sanc_guest_videodec_videodec_delete, sanc_host_videodec_videodec_delete, 1

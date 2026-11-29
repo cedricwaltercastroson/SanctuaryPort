@@ -15,20 +15,30 @@ MINGW*|MSYS*)
           ! -f gpu/third_party/xbyak/xbyak/xbyak.h ]]; then
         git submodule update --init --recursive
     fi
-    for patch in gpu/patches/fsr-vulkan/*.patch; do
-        if ! git -C gpu/third_party/fsr-vulkan apply --reverse --check "$PWD/$patch" 2>/dev/null; then
-            git -C gpu/third_party/fsr-vulkan apply "$PWD/$patch"
-        fi
-    done
-    cmake -S gpu -B out/gpu -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANCTUARY_PGO=off \
-        -DSANCTUARY_LTO="${SANCTUARY_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ >/dev/null
-    echo "GPU library and loader: LTO ${SANCTUARY_LTO:-OFF}"
-    if ! ninja -C out/gpu sanctuary-probe sanctuary-gpu-capabilities sanctuary-play > out/gpu-build.log 2>&1; then
-        grep -v '^\[' out/gpu-build.log | tail -40 >&2
-        echo 'Build failed (full log: out/gpu-build.log)' >&2; exit 1
+    fsr_args=()
+    if [[ -n ${SANCTUARY_FSR_SOURCE_DIR:-} ]]; then
+        [[ -f $SANCTUARY_FSR_SOURCE_DIR/CMakeLists.txt ]] || { echo 'Missing prepared FSR source' >&2; exit 1; }
+        fsr_args+=("-DSANCTUARY_FSR_SOURCE_DIR=$SANCTUARY_FSR_SOURCE_DIR")
+    else
+        for patch in gpu/patches/fsr-vulkan/*.patch; do
+            if ! git -C gpu/third_party/fsr-vulkan apply --reverse --check "$PWD/$patch" 2>/dev/null; then
+                git -C gpu/third_party/fsr-vulkan apply "$PWD/$patch"
+            fi
+        done
     fi
-    cp out/gpu/sanctuary-probe.exe out/gpu/sanctuary-gpu-capabilities.exe out/gpu/sanctuary-play.exe out/
-    echo "Built $PWD/out/sanctuary-probe.exe"
+    # Isolate the Visual Studio-managed production build from the default out/gpu cache.
+    win_out=${SANCTUARY_WINDOWS_BUILD_DIR:-out}
+    mkdir -p "$win_out"
+    cmake -S gpu -B "$win_out/gpu" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DSANCTUARY_PGO=off \
+        -DSANCTUARY_LTO="${SANCTUARY_LTO:-OFF}" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ "${fsr_args[@]}" >/dev/null
+    echo "GPU library and loader: LTO ${SANCTUARY_LTO:-OFF}"
+    if ! ninja -C "$win_out/gpu" sanctuary-probe sanctuary-gpu-capabilities sanctuary-play > "$win_out/gpu-build.log" 2>&1; then
+        grep -v '^\[' "$win_out/gpu-build.log" | tail -40 >&2
+        echo "Build failed (full log: $win_out/gpu-build.log)" >&2; exit 1
+    fi
+    cp "$win_out/gpu/sanctuary-probe.exe" "$win_out/gpu/sanctuary-gpu-capabilities.exe" \
+       "$win_out/gpu/sanctuary-play.exe" "$win_out/"
+    echo "Built $(cd -- "$win_out" && pwd)/sanctuary-probe.exe"
     exit 0
     ;;
 esac

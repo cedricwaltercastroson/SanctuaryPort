@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <source_location>
 #include "common/recursive_lock.h"
 #include "common/shared_first_mutex.h"
 #include "video_core/buffer_cache/buffer_cache.h"
@@ -105,8 +106,14 @@ public:
     /// sanctuary: GPU command thread: waits until the draw recording thread has recorded every
     /// draw handed to it (vk_draw_pipe.h); no-op on other threads.
     /// `line`/`function`: the caller, for the statistics of where stage A waits.
+#if defined(_MSC_VER) && !defined(__clang__)
+    void DrainDrawPipe(u32 reason = DrawPipe::ReasonRasterizer,
+                       u32 line = std::source_location::current().line(),
+                       const char* function = std::source_location::current().function_name());
+#else
     void DrainDrawPipe(u32 reason = DrawPipe::ReasonRasterizer, u32 line = __builtin_LINE(),
                        const char* function = __builtin_FUNCTION());
+#endif
     /// Runs `task(rasterizer, copy of data)` in order with the draws: on the draw recording
     /// thread while the draw pipeline is in use (PipelinedTasks), else here after a drain.
     using OrderedTask = void (*)(Rasterizer& rasterizer, const u8* data);

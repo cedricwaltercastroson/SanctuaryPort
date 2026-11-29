@@ -135,7 +135,7 @@ pub fn read_info(pkg: &Path) -> Result<PkgInfo> {
     let entry_count = be32(&head, 0x10) as usize;
     let table = be32(&head, 0x18) as u64;
     let content_id = String::from_utf8_lossy(&head[0x40..0x64]).trim_end_matches('\0').to_string();
-    if content_id.len() != 36 {
+    if content_id.len() != 36 || !content_id.is_ascii() {
         return Err(InstallError::Corrupt(format!("content id {content_id:?}")));
     }
     let content_type = be32(&head, 0x74);
@@ -543,6 +543,19 @@ impl Pfs {
     }
 }
 
+// Reject Windows path escape, ADS, and device names before creating files.
+fn safe_relative_name(name: &str) -> bool {
+    !name.is_empty() && name.split('/').all(|part| {
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
+            || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit());
+        !part.is_empty() && part != "." && part != ".." && !reserved
+            && !part.ends_with('.') && !part.ends_with(' ')
+            && !part.chars().any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+    })
+}
+
 // --- Install ---
 
 /// Progress of an install: bytes written of the total, and the file being written.
@@ -642,6 +655,9 @@ fn install_pfs(pkg: &Path, info: &PkgInfo, target: &Path, progress: &mut dyn Pro
     let mut buf = vec![0u8; 0x10000];
     for (path, node) in &entries {
         let relative = &path["/uroot/".len()..];
+        if !safe_relative_name(relative) {
+            return Err(InstallError::Unsupported(format!("unsafe file path: {relative}")));
+        }
         let out = target.join(relative);
         if let Some(parent) = out.parent() {
             fs::create_dir_all(parent)?;
@@ -692,6 +708,9 @@ fn write_sce_sys(pkg: &Path, info: &PkgInfo, target: &Path) -> Result<()> {
         let Some(name) = &e.name else { continue };
         if e.flags1 & 0x8000_0000 != 0 || name.contains("..") || name.starts_with('/') {
             continue; // encrypted (licenses) or not a plain relative name
+        }
+        if !safe_relative_name(name) {
+            return Err(InstallError::Unsupported(format!("unsafe metadata path: {name}")));
         }
         let out = sys.join(name);
         if let Some(parent) = out.parent() {

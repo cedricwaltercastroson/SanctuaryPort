@@ -545,7 +545,9 @@ static void ApplyParam(Ngs2Voice& voice, const Ngs2VoiceParamHeader& param) {
     ngs2_stop("NGS2: voice param " + Ngs2Hex(param.id) + " is not implemented");
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility push(default)
+#endif
 
 extern "C" {
 
@@ -707,4 +709,6 @@ int APS5_VABI sceNgs2GeomResetSourceParam(Ngs2GeomSourceParam* out_source_param)
 
 }
 
+#if defined(__GNUC__) || defined(__clang__)
 #pragma GCC visibility pop
+#endif

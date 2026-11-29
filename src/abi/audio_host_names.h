@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* Scalar guest ABI signatures; host aliases never enter the import table. */
+#define audio_init sanc_host_audio_audio_init
+#define audio_open sanc_host_audio_audio_open
+#define audio_close sanc_host_audio_audio_close
+#define audio_output sanc_host_audio_audio_output
+#define audio_outputs sanc_host_audio_audio_outputs
+#define audio_volume sanc_host_audio_audio_volume
+#define audio_mix_level_pad sanc_host_audio_audio_mix_level_pad
+#define audio_state sanc_host_audio_audio_state
+#define audio_last_time sanc_host_audio_audio_last_time
+#define a3d_init sanc_host_audio_a3d_init
+#define a3d_term sanc_host_audio_a3d_term
+#define a3d_defaults sanc_host_audio_a3d_defaults
+#define a3d_port_open sanc_host_audio_a3d_port_open
+#define a3d_port_close sanc_host_audio_a3d_port_close
+#define a3d_port_any sanc_host_audio_a3d_port_any
+#define a3d_flush sanc_host_audio_a3d_flush
+#define a3d_object_reserve sanc_host_audio_a3d_object_reserve
+#define a3d_object_unreserve sanc_host_audio_a3d_object_unreserve
+#define a3d_object_attributes sanc_host_audio_a3d_object_attributes
+#define a3d_bed_write sanc_host_audio_a3d_bed_write
+#define a3d_advance sanc_host_audio_a3d_advance
+#define a3d_push sanc_host_audio_a3d_push
+#define a3d_queue_level sanc_host_audio_a3d_queue_level
+#define a3d_attributes_supported sanc_host_audio_a3d_attributes_supported
+#define a3d_audio_out_open sanc_host_audio_a3d_audio_out_open

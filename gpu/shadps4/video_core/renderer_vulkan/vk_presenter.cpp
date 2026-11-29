@@ -695,6 +695,11 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
 
     // sanctuary: FSR 1, RCAS and its strength come from the in-game menu, every frame.
     const auto& graphics = SanctuarySettings::Get();
+    // Apply display colour only after reconstruction/sharpening, and use the
+    // same settings on the optional HUD-less path. Guest gamma is independent.
+    pp_settings.colour_brightness = graphics.colour_brightness.load() / 100.0f;
+    pp_settings.colour_gamma = graphics.colour_gamma.load() / 100.0f;
+    pp_settings.colour_saturation = graphics.colour_saturation.load() / 100.0f;
     fsr_settings.enable = graphics.fsr1;
     fsr_settings.use_rcas = graphics.rcas;
     fsr_settings.rcas_attenuation = SanctuaryGraphics::RcasAttenuation(graphics.rcas_strength);
@@ -1129,12 +1134,15 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
 
     // Present to swapchain.
     const auto present_start = std::chrono::steady_clock::now();
+    bool presented = false;
     {
         std::scoped_lock present_lock{PresentQueueMutex(instance)};
-        if (!swapchain.Present() && window.GetWidth() != 0 && window.GetHeight() != 0) {
+        presented = swapchain.Present();
+        if (!presented && window.GetWidth() != 0 && window.GetHeight() != 0) {
             swapchain.Recreate(window.GetWidth(), window.GetHeight());
         }
     }
+    SanctuaryOverlay::RecordPresent(presented);
     if (g_present_stats.on && is_game_frame) {
         g_present_stats.Shown(u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                       acquire_end - acquire_start).count()),

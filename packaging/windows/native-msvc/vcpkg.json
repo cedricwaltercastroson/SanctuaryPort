@@ -1,0 +1,32 @@
+{
+    "name":  "sanctuaryport-native-dependencies",
+    "version-string":  "0.8.13",
+    "dependencies":  [
+                         "boost-config",
+                         "boost-headers",
+                         "boost-asio",
+                         "boost-container",
+                         "boost-container-hash",
+                         "boost-icl",
+                         "boost-intrusive",
+                         "boost-pool",
+                         "boost-preprocessor",
+                         "fmt",
+                         "robin-map",
+                         "vulkan-memory-allocator",
+                         "xxhash",
+                         "sdl3",
+                         "zydis",
+                         {
+                             "name":  "ffmpeg",
+                             "default-features":  false,
+                             "features":  [
+                                              "avcodec",
+                                              "avformat",
+                                              "swresample",
+                                              "swscale"
+                                          ]
+                         }
+                     ],
+    "builtin-baseline":  "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323"
+}

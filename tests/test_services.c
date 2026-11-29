@@ -3,7 +3,20 @@
 #include "../src/runtime_services.c"
 #include <assert.h>
 
+#ifdef SANC_NATIVE_SERVICES
+#include "../src/abi/import_symbols.h"
+uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) {
+    const char *symbol=sanc_import_symbol(nid);
+    for (size_t i=0;symbol && i<count;++i) if (!strcmp(symbol,table[i].name)) return (uintptr_t)table[i].function;
+    return 0;
+}
+#else
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) { (void)table; (void)count; (void)nid; return 0; }
+#endif
+#ifdef _WIN32
+#define setenv(name,value,overwrite) _putenv_s(name,value)
+#define unsetenv(name) _putenv_s(name,"")
+#endif
 int sanctuarygpu_text_input_begin(const char *text, const char *prompt) { (void)text; (void)prompt; return 0; }
 int sanctuarygpu_text_input_poll(char *text, uint64_t size) { (void)text; (void)size; return 0; }
 /* trophy00.trp with 3 entries: a config and two trophy icons. */
@@ -31,7 +44,12 @@ void runtime_profile_yield(void) { ++yields; }
 static unsigned addons_ready;
 unsigned runtime_content_addons_ready(void) { return addons_ready; }
 static struct { int count; int32_t event[2]; } heard;
+#ifdef SANC_NATIVE_SERVICES
+void sanc_test_guest_event(void);
+SANC_MODULE_DEF void sanc_test_host_event(const int32_t *event, void *arg) {
+#else
 static ABI void heard_event(const int32_t *event, void *arg) {
+#endif
     assert(arg==&heard);
     ++heard.count; heard.event[0]=event[0]; heard.event[1]=event[1];
 }
@@ -173,7 +191,16 @@ int main(void) {
     assert(user_event(event)==0 && event[0]==1 && event[1]==4);
     assert(user_event(event)==USER_NO_EVENT);
     /* The callback hears the same, from player 1's pad reads (every 30th). */
+#ifdef SANC_NATIVE_SERVICES
+    uintptr_t reg=runtime_services_resolve("wuI7c7UNk0A#libSceUserServiceForNpToolkit");
+    assert(reg && (int32_t)sanc_guest_call3(reg,(uintptr_t)sanc_test_guest_event,(uintptr_t)&heard,0)==0);
+    int32_t initial=-1;
+    uintptr_t get_initial=runtime_services_resolve("CdWp0oHWGr0#libSceUserService");
+    assert(get_initial && (int32_t)sanc_guest_call3(get_initial,(uintptr_t)&initial,0,0)==0 && initial==1);
+    assert(!runtime_services_resolve("unsupported#libSceUserService"));
+#else
     assert(user_register_callback(heard_event,&heard)==0);
+#endif
     pad_users=1u<<2;
     prompt_calls=0;
     for (int i=0;i<30;++i) runtime_user_events();

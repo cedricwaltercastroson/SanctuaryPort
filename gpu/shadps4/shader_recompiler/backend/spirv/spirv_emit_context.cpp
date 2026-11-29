@@ -565,7 +565,7 @@ void EmitContext::DefineInputs() {
         }
 
         const u32 patch_base_location = num_attrs;
-        for (size_t index = 0; index < 30; ++index) {
+        for (u32 index = 0; index < 30; ++index) {
             if (!(info.uses_patches & (1U << index))) {
                 continue;
             }
@@ -685,7 +685,7 @@ void EmitContext::DefineOutputs() {
         }
 
         const u32 patch_base_location = num_attrs;
-        for (size_t index = 0; index < 30; ++index) {
+        for (u32 index = 0; index < 30; ++index) {
             if (!(info.uses_patches & (1U << index))) {
                 continue;
             }

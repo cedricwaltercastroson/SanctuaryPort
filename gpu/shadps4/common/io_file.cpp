@@ -237,6 +237,20 @@ void IOFile::Unlink() {
     // Mark the file for deletion
     // TODO: Also remove the file path?
 #ifdef _WIN64
+#if defined(_MSC_VER) && !defined(__clang__)
+    FILE_DISPOSITION_INFO disposition{};
+    disposition.DeleteFile = TRUE;
+
+    const int fd = fileno(file);
+    HANDLE hfile = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+
+    if (!SetFileInformationByHandle(hfile, FileDispositionInfo,
+                                    &disposition, sizeof(disposition))) {
+        LOG_ERROR(Common_Filesystem,
+                  "Failed to mark file for deletion: {}",
+                  GetLastError());
+    }
+#else
     FILE_DISPOSITION_INFORMATION disposition;
     IO_STATUS_BLOCK iosb;
 
@@ -246,6 +260,7 @@ void IOFile::Unlink() {
     disposition.DeleteFile = TRUE;
     NtSetInformationFile(hfile, &iosb, &disposition, sizeof(disposition),
                          FileDispositionInformation);
+#endif
 #else
     if (unlink(file_path.c_str()) != 0) {
         const auto ec = std::error_code{errno, std::generic_category()};

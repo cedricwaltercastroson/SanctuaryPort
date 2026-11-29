@@ -1,4 +1,7 @@
 #include "isa_rewrite.h"
+#ifdef SANC_NATIVE_ISA
+#include "abi/native_guest_call.h"
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -182,7 +185,7 @@ static int rel32_to(const unsigned char *next, const unsigned char *target, int3
 /* Writes the stub for `s` into `code` (laid out to run at `at`). Returns its size, or 0 when the
  * jmp back is out of rel32 range. */
 static size_t emit_stub(unsigned char *code, const unsigned char *at, const IsaSite *s, uint64_t *hit,
-                        unsigned char *image) {
+                        unsigned char *image, uintptr_t emulate_entry) {
     static const uint8_t lea_rsp_down[] = {0x48, 0x8d, 0xa4, 0x24, 0x00, 0xff, 0xff, 0xff};   /* lea rsp,[rsp-0x100] */
     static const uint8_t lea_rax_rsp_up[] = {0x48, 0x8d, 0x84, 0x24, 0x00, 0x01, 0x00, 0x00}; /* lea rax,[rsp+0x100] */
     static const uint8_t lea_rsp_up[] = {0x48, 0x8d, 0xa4, 0x24, 0x00, 0x01, 0x00, 0x00};     /* lea rsp,[rsp+0x100] */
@@ -202,7 +205,7 @@ static size_t emit_stub(unsigned char *code, const unsigned char *at, const IsaS
     emit_u64(&p, (uint64_t)(uintptr_t)s);
     emit_bytes(&p, (const uint8_t[]){0x48, 0x89, 0xee}, 3);         /* mov rsi, rbp */
     emit_bytes(&p, (const uint8_t[]){0x48, 0xb8}, 2);               /* mov rax, isa_emulate */
-    emit_u64(&p, (uint64_t)(uintptr_t)isa_emulate);
+    emit_u64(&p, (uint64_t)emulate_entry);
     emit_bytes(&p, (const uint8_t[]){0xff, 0xd0}, 2);               /* call rax */
     emit_bytes(&p, (const uint8_t[]){0x48, 0x89, 0xec}, 3);         /* mov rsp, rbp */
     emit_u8(&p, 0x9d);                                              /* popfq: rsp = &gpr[0] */
@@ -239,6 +242,11 @@ IsaReport isa_rewrite_apply(IsaTable *t, unsigned char *image, unsigned char *st
     t->image = image;
     t->stubs = stubs;
     isa_emulate_set_image(image);
+#ifdef SANC_NATIVE_ISA
+    const uintptr_t emulate_entry=(uintptr_t)(sanc_isa_avx_enabled() ? sanc_isa_guest_avx : sanc_isa_guest_sse);
+#else
+    const uintptr_t emulate_entry=(uintptr_t)isa_emulate;
+#endif
     for (uint32_t i = 0; i < t->count; i++)
         if (t->sites[i].mode == ISA_MODE_UNSUPPORTED && (isa_site_set(&t->sites[i]) & sets)) report.unsupported_needed++;
     if (report.unsupported_needed) return report;
@@ -268,7 +276,7 @@ IsaReport isa_rewrite_apply(IsaTable *t, unsigned char *image, unsigned char *st
         unsigned char code[2 * ISA_STUB_BYTES];
         int32_t rel;
         size_t size;
-        if (!rel32_to(site + JMP_BYTES, stub, &rel) || (size = emit_stub(code, stub, s, &t->hits[i], image)) == 0) {
+        if (!rel32_to(site + JMP_BYTES, stub, &rel) || (size = emit_stub(code, stub, s, &t->hits[i], image, emulate_entry)) == 0) {
             fprintf(stderr, "ISA: site 0x%llx out of rel32 range\n", (unsigned long long)s->offset);
             report.skipped++;
             continue;
