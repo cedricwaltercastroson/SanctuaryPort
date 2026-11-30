@@ -9,7 +9,7 @@
 
 **Diablo III: Reaper of Souls | Native Windows x64 | Vulkan**
 
-Source and launcher milestone **v0.8.68** (optional offline gameplay mods and experimental XP, gold, damage and loot multipliers; native game runtime retains v0.8.60 renderer and input code). This is an independent, unofficial
+Source and launcher milestone **v0.8.70** (optional offline gameplay mods and experimental XP, gold, damage and loot multipliers; native game runtime restores full vertex-binding synchronization for geometry stability, pending gameplay validation). This is an independent, unofficial
 project derived from [SanctuaryPort](https://github.com/CaduGimenes/SanctuaryPort).
 The original x86-64 game code runs on the host processor, a native runtime
 implements PS4 system services, and the GPU core translates graphics commands
@@ -69,7 +69,7 @@ Gold scales positive currency-0 adjustments with reasons 1–4 only, before stoc
 other currencies, negative adjustments and other transaction reasons are not multiplied.
 Damage scales two existing player-indexed attribute reads after successful player lookup.
 Pickup/reward coverage, special damage, pets and high multiplier behaviour require gameplay validation.
-Legendary chance scales two audited positive probability rolls (clamped to 1.0); set weight scales eligible definitions in the audited pool A helper only, with all positive weights capped at 2,097,151 to protect its 1024-entry signed total. Other loot paths and actual drop rates remain unverified. Neither control guarantees an exact drop count multiplier.
+Legendary chance scales two audited positive probability rolls (clamped to 1.0); set weight scales eligible definitions in the audited pool A helper only. When both loot controls are enabled, set and other eligible weights use the ratio of the selected factors, normalized by the smaller factor (equal settings restore the stock relative weights, subject to the cap). Set-only behavior is unchanged. This is shared-pool balancing, not independent item generation; non-set entries need not be orange legendaries. All positive weights remain capped at 2,097,151 to protect the 1024-entry signed total. Other loot paths and actual drop rates remain unverified. Neither control guarantees an exact drop count multiplier.
 Use a disposable offline save for initial testing. The hook overflow guards do not guarantee downstream game arithmetic or save storage at extreme values.
 
 DLSS 5 is a future integration target pending suitable developer SDK and Vulkan

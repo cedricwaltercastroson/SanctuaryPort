@@ -93,7 +93,7 @@ See [the Visual Studio workflow](native-msvc/VISUAL-STUDIO.md).
 See [provider installation and configuration](native-msvc/VISUAL-STUDIO.md).
 The optional AMD runtime DLL is installed locally after a successful Release build.
 The launcher banner and multi-size icon are embedded from the checked-in resources;
-no separate artwork files are needed at runtime. The v0.8.68 source and launcher milestone adds independent experimental XP, gold, damage and loot multipliers alongside four optional offline gameplay mods; native runtime code retains the v0.8.60 fixes.
+no separate artwork files are needed at runtime. The v0.8.70 source and launcher milestone adds independent experimental XP, gold, damage and loot multipliers alongside four optional offline gameplay mods; native runtime restores full vertex-binding synchronization while retaining other v0.8.60 fixes.
 
 ## Local files and portability
 

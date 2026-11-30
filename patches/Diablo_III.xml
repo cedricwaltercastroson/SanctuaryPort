@@ -1014,7 +1014,7 @@
         <Cave Name="player_damage_scale" Size="64"/>
         <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
     </Metadata>
-    <!-- Experimental loot rolls and bounded set pool A weights. -->
+    <!-- Experimental loot rolls and bounded relative set/non-set pool A weights. -->
     <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 2x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
         <PatchList>
             <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}000000400000803f"/>
@@ -1175,84 +1175,84 @@
         <Cave Name="legendary_b_scale" Size="48"/>
         <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 2x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 2x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db020000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 3x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 3x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db030000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 5x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 5x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db050000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 10x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 10x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db0a0000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 25x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 25x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db190000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 50x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 50x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db320000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 100x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 100x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db640000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 250x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 250x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbfa0000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 500x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 500x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbf40100004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
-    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 1000x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 1000x" Note="Experimental offline candidate; exact audited build; relative pool A weights, balanced against legendary setting." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false" Params="set_balance_q16 other_balance_q16">
         <PatchList>
-            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbe80300004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74094869db{param:set_balance_q16:u32}eb074869db{param:other_balance_q16:u32}48c1eb104881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
             <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
         </PatchList>
-        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
 </Patch>

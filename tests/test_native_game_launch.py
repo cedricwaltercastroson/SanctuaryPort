@@ -227,7 +227,7 @@ class LaunchTest(unittest.TestCase):
                       (NATIVE / 'Build-Native.ps1').read_text())
         source = (NATIVE / 'NephalemLauncher.cpp').read_text()
         for marker in ('navigation[page]', 'L"Home",L"Controls",L"Settings"',
-                       'L"NEPHALEM Launcher | v0.8.68"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
+                       'L"NEPHALEM Launcher | v0.8.70"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
             self.assertIn(marker, source)
 
     def test_launcher_reaper_theme_keeps_native_controls(self):

@@ -73,6 +73,36 @@ class LootTest(unittest.TestCase):
             patches.verify_reward_external_writes(requests,[(0x100,b'\x90')],caves)
         self.assertEqual(self.compile([])[0],[])
 
+    def test_relative_balance_all_pairs(self):
+        # Every combination: same names pass through launcher/availability,
+        # exact expected Q16.16 code, stock balance for equal settings,
+        # set-only compatibility, no set hook for legendary-only.
+        all_values = ['1', *CHOICES['set_multiplier']]
+        available = patches.available_patches(XML, '01.47')
+        for legendary in all_values:
+            for sets in all_values:
+                with self.subTest(legendary=legendary, sets=sets):
+                    names = patches.native_gameplay_names([], {'legendary_multiplier': legendary,
+                                                              'set_multiplier': sets}, SFO, '0')
+                    self.assertTrue(set(names) <= available)
+                    caves = {}
+                    writes = patches.compile_patches(XML, names, '01.47', [(0, len(self.image))],
+                                                     regions=self.regions, caves=caves)
+                    patches.verify_reward_multiplier_writes(patches.reward_multiplier_requests(names), writes, caves, names)
+                    if sets == '1':
+                        self.assertNotIn('set_pool_a_scale', caves)
+                        continue
+                    stub = dict(writes)[caves['set_pool_a_scale']]
+                    sq, oq = struct.unpack_from('<I', stub, 12)[0], struct.unpack_from('<I', stub, 21)[0]
+                    base = min(int(sets), int(legendary))
+                    self.assertEqual((sq, oq), (int(sets)*65536//base, int(legendary)*65536//base))
+                    self.assertEqual(min(sq, oq), 65536)
+                    self.assertLessEqual(max(sq, oq), 1000*65536)
+                    self.assertEqual(patches.patch_requirements(XML, names, '01.47'), (None, None))
+        with self.assertRaises(ValueError):
+            patches.compile_patches(XML, [CHOICES['set_multiplier']['1000']], '01.47', [(0,len(self.image))],
+                                    regions=self.regions, params={'other_balance_q16':'0'})
+
     def test_combined_existing_multipliers(self):
         groups = (patches.NATIVE_XP_CHOICES, patches.NATIVE_GOLD_CHOICES,
                   patches.NATIVE_DAMAGE_CHOICES, *CHOICES.values())
@@ -128,8 +158,30 @@ class LootTest(unittest.TestCase):
                 definition=ctypes.create_string_buffer(0x168)
                 struct.pack_into('<i',definition,0x84,set_id)
                 for weight in (1,100,2097151,2147483647):
-                    expected=min(2097151,weight*(int(n) if set_id!=-1 else 1))
+                    expected=min(2097151,weight)  # equal controls retain stock relative weight
                     self.assertEqual(execute(code,fn,(weight,ctypes.addressof(definition))),expected)
+        # Execute all 110 set-active combinations from the actual generated
+        # machine code, including asymmetric fractional ratios and set-only.
+        for legendary in ['1', *CHOICES['legendary_multiplier']]:
+            for sets in CHOICES['set_multiplier']:
+                names = patches.native_gameplay_names([], {'legendary_multiplier':legendary,
+                                                          'set_multiplier':sets}, SFO, '0')
+                caves = {}
+                writes = dict(patches.compile_patches(XML, names, '01.47', [(0,len(self.image))],
+                              regions=self.regions, caves=caves))
+                stub = bytearray(writes[caves['set_pool_a_scale']]); stub[-4:]=bytes(4)
+                code = bytes.fromhex('554889e553415441564889f089fb')+stub+bytes.fromhex('89d8415e415c5b5dc3')
+                fn = ctypes.CFUNCTYPE(ctypes.c_int,ctypes.c_int,ctypes.c_void_p)
+                for set_id in (-1,42):
+                    definition = ctypes.create_string_buffer(0x168)
+                    struct.pack_into('<i',definition,0x84,set_id)
+                    factor = int(legendary if set_id == -1 else sets)
+                    q = factor*65536//min(int(legendary),int(sets))
+                    for weight in (1,100,123456,2097151,2147483647):
+                        expected = min(2097151,weight*q//65536)
+                        self.assertEqual(execute(code,fn,(weight,ctypes.addressof(definition))),expected,
+                                         (legendary,sets,set_id,weight))
         self.assertLessEqual(1024*2097151,2**31-1)
+        self.assertLess(2147483647*1000*65536,2**63)
 
 if __name__=='__main__': unittest.main()

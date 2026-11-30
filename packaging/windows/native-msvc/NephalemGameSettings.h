@@ -64,7 +64,7 @@ inline const std::vector<Option> options={
     {"gold_multiplier",L"Gold multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"damage_multiplier",L"Damage multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"legendary_multiplier",L"Legendary drop chance (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
-    {"set_multiplier",L"Set item weight (pool A, experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"set_multiplier",L"Set item weight (balanced pool A)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
 };
 using Values=std::map<std::string,std::string>;
 inline std::string trim(std::string_view s) {

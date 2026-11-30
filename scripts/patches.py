@@ -61,6 +61,28 @@ NATIVE_LOOT_CHOICES = {key: {str(n): f'Cheat: {label} multiplier {n}x' for n in 
 NATIVE_XP_ELF_SHA256 = '6583c597564656ea4b8014cfd19d2516504894a109b517bed98794ebbbd1574b'
 
 
+SET_BALANCE_Q16 = 1 << 16
+SET_BALANCE_PARAMS = ('set_balance_q16', 'other_balance_q16')
+
+
+def set_balance_factors(names):
+    """Pool A relative weights: preserve set-only behavior, normalize by the
+    smaller requested factor when both loot controls are on. Non-set entries
+    are not necessarily orange legendaries; the original eligibility remains.
+    Factors are unsigned Q16.16, rounded down (error < 1/65536).
+    """
+    names = set(names)
+    selected = []
+    for key in ('set_multiplier', 'legendary_multiplier'):
+        values = [int(n) for n, name in NATIVE_LOOT_CHOICES[key].items() if name in names]
+        if len(values) > 1:
+            raise ValueError(f'Choose only one {key.replace("_", " ")}.')
+        selected.append(values[0] if values else 1)
+    set_value, legendary_value = selected
+    divisor = min(set_value, legendary_value)
+    return tuple(value * SET_BALANCE_Q16 // divisor for value in selected)
+
+
 def native_gameplay_patch_names():
     return (set(NATIVE_GAMEPLAY_MODS.values()) | set(NATIVE_XP_CHOICES.values())
             | set(NATIVE_GOLD_CHOICES.values()) | set(NATIVE_DAMAGE_CHOICES.values())
@@ -152,7 +174,7 @@ def reward_multiplier_regions(requests, caves):
     if 'set_multiplier' in requests:
         regions.extend([(0x57f600, 0x57f680), (0x9d1ce0, 0x9d1e70), (0x9d6640, 0x9d6890)])
         if 'set_pool_a_scale' in caves:
-            regions.append((caves['set_pool_a_scale'], caves['set_pool_a_scale']+48))
+            regions.append((caves['set_pool_a_scale'], caves['set_pool_a_scale']+64))
     return regions
 
 
@@ -205,7 +227,10 @@ def verify_reward_multiplier_writes(requests, writes, caves, names=()):
                         bytes.fromhex('c5fa5d05') + struct.pack('<i', constant_at+4-16))
                 data = struct.pack('<ff', float(n), 1.0)
             else:
-                stub = bytes.fromhex('83b884000000ff74074869db') + struct.pack('<i', n) + bytes.fromhex('4881fbffff1f007e05bbffff1f00')
+                set_q16, other_q16 = set_balance_factors(names)
+                stub = (bytes.fromhex('83b884000000ff74094869db') + struct.pack('<I', set_q16) +
+                        bytes.fromhex('eb074869db') + struct.pack('<I', other_q16) +
+                        bytes.fromhex('48c1eb104881fbffff1f007e05bbffff1f00'))
                 data = b''
             stub += original + b'\xe9'
             stub += struct.pack('<i', site+len(original)-(cave+len(stub)+4)) + data
@@ -453,7 +478,10 @@ def resolve_selection(names, metas, params=None):
     """[(selected name, patch name, values)] of the selected names: a preset name is its patch with the
     preset's values over params. A value no Metadata declares, or a declared one that a selected patch
     has not got, is an error."""
+    names = list(names)
     params={k:str(v) for k,v in (params or {}).items()}
+    if set(params).intersection(SET_BALANCE_PARAMS):
+        raise ValueError('Set balance parameters are derived from the selected loot multipliers.')
     declared={p for m in metas for p in declared_params(m)}
     unknown=sorted(set(params)-declared)
     if unknown:
@@ -466,6 +494,8 @@ def resolve_selection(names, metas, params=None):
         values={**params,**values}
         meta=by_name.get(patch)
         if meta is not None:
+            if name in NATIVE_LOOT_CHOICES['set_multiplier'].values() and set(SET_BALANCE_PARAMS) <= set(declared_params(meta)):
+                values.update(dict(zip(SET_BALANCE_PARAMS, map(str, set_balance_factors(names)))))
             missing=[p for p in declared_params(meta) if p not in values]
             if missing:
                 raise ValueError(f'{name}: missing patch parameter(s) {missing} (--param NAME=VALUE)')
@@ -778,7 +808,9 @@ def available_patches(xml, app_version):
     """Names of the patches the XML has for this app version that can be chosen by name: the plain ones
     and the Presets of the parameterised ones (those need their values: compile_patches params)."""
     metas=[m for m in ET.parse(xml).getroot().iter('Metadata') if m.get('AppVer')==app_version]
-    return {m.get('Name') for m in metas if not declared_params(m)} | set(patch_presets(metas))
+    return {m.get('Name') for m in metas if not declared_params(m) or
+            (m.get('Name') in NATIVE_LOOT_CHOICES['set_multiplier'].values() and
+             set(declared_params(m)) == set(SET_BALANCE_PARAMS))} | set(patch_presets(metas))
 
 
 # A chosen resolution patch replaces a game's texture fix when it has one (both resize the video

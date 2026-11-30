@@ -690,7 +690,7 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         errorsBox=add(2,wnd,L"BUTTON",L"Display game crash notifications",BS_AUTOCHECKBOX|WS_TABSTOP,20,200,400,26);
         add(2,wnd,L"STATIC",L"Automatic primary display aspect matching: always on",0,20,235,620,26);
         add(2,wnd,L"STATIC",L"Matches game rendering on next launch. Uses the existing render pixel budget; fullscreen fills the matching display.",0,20,267,820,40);
-        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.68  |  Ready. Existing saves are preserved.",0,22,665,636,38);
+        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.70  |  Ready. Existing saves are preserved.",0,22,665,636,38);
         try { createGamePages(wnd); }
         catch(const std::exception& e) { MessageBoxA(wnd,e.what(),"NEPHALEM",MB_OK|MB_ICONERROR); return -1; }
         setControls(settings); setPage(0); updatingControls=false;
@@ -840,7 +840,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         if(!RegisterClassExW(&wc)) return 1;
         constexpr DWORD windowStyle=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
         RECT bounds{0,0,clientWidth,clientHeight}; AdjustWindowRectEx(&bounds,windowStyle,FALSE,0);
-        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.68",windowStyle,
+        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.70",windowStyle,
             CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
         if(!wnd) return 1;
         const BOOL dark=TRUE; DwmSetWindowAttribute(wnd,20,&dark,sizeof(dark));
