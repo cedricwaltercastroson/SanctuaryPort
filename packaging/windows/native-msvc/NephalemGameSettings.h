@@ -40,6 +40,7 @@ inline const std::vector<Option> options={
     {"pc_camera_zoom",L"PC gameplay camera zoom",4,"1",toggle},
     {"vibration",L"Controller vibration (0-100%)",4,"100",{},0,100},
     {"mouse_lock",L"Keep mouse in game window",4,"1",toggle},
+    {"wheel_turn_speed",L"Radial wheel speed (degrees/sec)",4,"120",{},30,360},
     {"msaa",L"Game MSAA",4,"",{{"",L"Game default"},{"2",L"2x"},{"4",L"4x"}}},
     {"pc_render_targets",L"PC render targets",4,"0",toggle},
     {"coop_full_effects",L"Full local co-op effects",4,"0",toggle},
@@ -55,6 +56,15 @@ inline const std::vector<Option> options={
     {"overlay_corner",L"Screen corner",5,"1",{{"0",L"Top left"},{"1",L"Top right"},{"2",L"Bottom left"},{"3",L"Bottom right"}}},
     {"overlay_opacity",L"Background opacity (0-100%)",5,"50",{},0,100},
     {"overlay_layout",L"Layout",5,"0",{{"0",L"One line"},{"1",L"One item per line"}}},
+    {"mod_movement_speed",L"Movement speed +25%",6,"0",toggle},
+    {"mod_auto_pickup",L"Automatic item pickup",6,"0",toggle},
+    {"mod_cube_materials",L"Kanai's Cube keeps materials",6,"0",toggle},
+    {"mod_unlock_difficulties",L"Unlock all difficulties",6,"0",toggle},
+    {"xp_multiplier",L"Experience multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"gold_multiplier",L"Gold multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"damage_multiplier",L"Damage multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"legendary_multiplier",L"Legendary drop chance (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"set_multiplier",L"Set item weight (pool A, experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
 };
 using Values=std::map<std::string,std::string>;
 inline std::string trim(std::string_view s) {

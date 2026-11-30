@@ -20,7 +20,8 @@ inline constexpr Binding bindings[] = {
     {"l3","L3","Z"}, {"r3","R3","C"}, {"options","Options","Escape|Return"},
     {"touchpad_left","Touchpad left","Tab"}, {"touchpad_right","Touchpad right","Backspace"},
     {"up","D-pad up","I"}, {"down","D-pad down","K"},
-    {"left","D-pad left","J"}, {"right","D-pad right","L"}
+    {"left","D-pad left","J"}, {"right","D-pad right","L"},
+    {"wheel_cw","Wheel clockwise","Wheel Down"}, {"wheel_ccw","Wheel anticlockwise","Wheel Up"}
 };
 inline constexpr size_t count=sizeof(bindings)/sizeof(bindings[0]);
 inline const std::array<std::string,5> mouseButtons={"Mouse Left","Mouse Right","Mouse Middle","Mouse Back","Mouse Forward"};
@@ -92,6 +93,7 @@ inline std::string serialize(const Settings& s) {
 }
 inline Settings parse(std::istream& in) {
     Settings s=defaults(); std::string line;
+    std::array<bool,count> explicitRow{};
     auto number=[](const std::string& v){ size_t end=0; int n=std::stoi(v,&end); if(end!=v.size()) throw std::runtime_error("Invalid INI number"); return n; };
     auto boolean=[&](const std::string& v){int n=number(v); if(n!=0&&n!=1) throw std::runtime_error("Invalid INI flag"); return n!=0;};
     while(std::getline(in,line)) {
@@ -100,7 +102,15 @@ inline Settings parse(std::istream& in) {
         if(k=="mode") s.mode=number(v); else if(k=="controller") s.controller=boolean(v);
         else if(k=="visibility") s.visibility=number(v); else if(k=="restore") s.restore=boolean(v); else if(k=="errors") s.errors=boolean(v);
         else if(k=="match_display") continue; // Legacy opt-out is retired.
-        else for(size_t i=0;i<count;++i) if(k==bindings[i].id) s.map[i]=v;
+        else for(size_t i=0;i<count;++i) if(k==bindings[i].id) { s.map[i]=v; explicitRow[i]=true; }
+    }
+    // Added in v0.8.60: claim default wheel inputs only if no saved row uses them.
+    for(size_t i=count-2;i<count;++i) if(!explicitRow[i]) {
+        const auto desired=s.map[i];
+        for(size_t j=0;j<count;++j) if(j!=i) {
+            std::istringstream row(s.map[j]); std::string key;
+            while(std::getline(row,key,'|')) if(trim(key)==desired) s.map[i]="None";
+        }
     }
     if(s.mode==0 || s.mode==2) {
         // Old mouse modes ignored left-stick rows. Keep active custom bindings;

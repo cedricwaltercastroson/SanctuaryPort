@@ -112,9 +112,9 @@ echo "Built $PWD/out/sanctuary-probe"
 # GPU check for run.sh (live_resolution=auto): links only the Vulkan loader.
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tools/gpu_capabilities.c "${libraries[@]}" -o out/sanctuary-gpu-capabilities
 if [[ ${1:-} == --test ]]; then
-    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad.c "${libraries[@]}" -o out/pad-test
+    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad.c "${libraries[@]}" -lm -o out/pad-test
     out/pad-test
-    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad_coop.c "${libraries[@]}" -o out/pad-coop-test
+    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad_coop.c "${libraries[@]}" -lm -o out/pad-coop-test
     out/pad-coop-test
     "$CC" -std=c11 -O2 -g -UNDEBUG -Wall -Wextra -Werror -pthread "${includes[@]}" -I. -Isrc tests/test_pad_map.c "${libraries[@]}" -lm -o out/pad-map-test
     out/pad-map-test
@@ -150,4 +150,6 @@ if [[ ${1:-} == --test ]]; then
     ninja -C out/gpu settings-keep-test >> out/gpu-build.log 2>&1 && (cd out && gpu/settings-keep-test)
     ninja -C out/gpu no-msaa-test >> out/gpu-build.log 2>&1 && out/gpu/no-msaa-test
     ninja -C out/gpu gc-marks-test >> out/gpu-build.log 2>&1 && out/gpu/gc-marks-test
+    ninja -C out/gpu renderer-optimization-test >> out/gpu-build.log 2>&1
+    out/gpu/renderer-optimization-test
 fi

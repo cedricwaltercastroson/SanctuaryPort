@@ -124,7 +124,7 @@ class LaunchTest(unittest.TestCase):
     def test_nephalem_publish(self):
         dest = self.root / 'x64/Release'
         dest.mkdir(parents=True)
-        marker = 'NEPHALEM_RUNTIME_COLOUR_RANGE_0855'
+        marker = 'NEPHALEM_RUNTIME_UPSTREAM_0860'
         runtime = dest / 'NephalemRuntime.exe'
         launcher = dest / 'Launcher.exe'
         files = {'PROBE': runtime, 'ATRAC9': self.root / 'sanc-native-atrac9.dll',
@@ -227,7 +227,7 @@ class LaunchTest(unittest.TestCase):
                       (NATIVE / 'Build-Native.ps1').read_text())
         source = (NATIVE / 'NephalemLauncher.cpp').read_text()
         for marker in ('navigation[page]', 'L"Home",L"Controls",L"Settings"',
-                       'L"NEPHALEM Launcher | v0.8.58"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
+                       'L"NEPHALEM Launcher | v0.8.68"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
             self.assertIn(marker, source)
 
     def test_launcher_reaper_theme_keeps_native_controls(self):
@@ -243,11 +243,12 @@ class LaunchTest(unittest.TestCase):
         for token in ('bannerResourceId=101', 'LoadBitmapW', 'DeleteObject(bannerBitmap)',
                       'currentPage=page', 'const int page=currentPage;',
                       'EnableWindow(play,!active)', 'id==exitId', 'WM_CLOSE',
-                      'TBM_GETTHUMBRECT', 'TBCD_CHANNEL', 'TBCD_THUMB',
+                      'TBM_GETTHUMBRECT', 'TBM_GETCHANNELRECT', 'SetWindowSubclass(edit,sliderPaint',
+                      'CreateCompatibleBitmap', 'InvalidateRect(sender,nullptr,FALSE)',
                       'x+pageOffsetX,y+pageOffsetY', 'BS_AUTOCHECKBOX', 'CBS_OWNERDRAWFIXED'):
             self.assertIn(token, source)
         self.assertNotIn('TabCtrl_GetCurSel', source)
-        self.assertIn('constexpr int order[]={0,3,4,5,1,2}', source)
+        self.assertIn('constexpr int order[]={0,3,4,5,6,1,2}', source)
 
     def test_native_executables_share_approved_icon(self):
         import struct

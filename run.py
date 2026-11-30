@@ -521,10 +521,12 @@ def main():
         # Linear image readbacks fix its corrupted textures.
         env.setdefault('SANCTUARY_UPSCALE_PRESET', '0')
         env.setdefault('SANCTUARY_READBACK_LINEAR', '1')
+        native_gameplay_requested = set()
         patch_xml = profile[1] if profile else None
         if profile and mod_patch_files:
             # The built-in patches plus the enabled mods' (the same file for the selection and the notes).
-            patch_xml = patches.merge_patch_files(profile[1], mod_patch_files, out / 'patches-merged.xml')
+            patch_xml = patches.merge_patch_files(profile[1], mod_patch_files, out / 'patches-merged.xml',
+                                                  protect_native_gameplay=native_display)
         if profile:
             names = selected_patches(patch_xml, profile[2], env.get('SANCTUARY_PATCHES', ''), env.get('SANCTUARY_PATCHES_ONLY') == '1')
             # A mod's patches that are on by default (isEnabled) stay on when the launcher chose the list.
@@ -558,6 +560,12 @@ def main():
             native_pc_camera = diablo3 and WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') == '1' and profile[2] == '01.47'
             names = graphics_options.pc_camera_zoom_names(names, ini, default=native_pc_camera)
             pc_camera_requested = graphics_options.PC_CAMERA_ZOOM in names
+            if native_display:
+                try:
+                    names = patches.native_gameplay_names(names, ini, patches.game_sfo(game), env.get('SANCTUARY_LAN'))
+                except ValueError as error:
+                    fail(str(error))
+                native_gameplay_requested = set(names).intersection(patches.native_gameplay_patch_names())
             available = patches.available_patches(patch_xml, profile[2])
             frame_rates = any(n.startswith(graphics_options.FPS_PREFIX) for n in available)
             # Diablo III's 200 FPS: the game's second limiter, which follows the limiter chosen above.
@@ -615,6 +623,14 @@ def main():
                 else:
                     reason = status.get('skipped', {}).get(camera, 'not applied')
                     print(f'PC camera zoom: skipped ({reason}); retaining original camera', flush=True)
+            if native_display:
+                active_gameplay = set(applied).intersection(patches.native_gameplay_patch_names())
+                if active_gameplay != native_gameplay_requested:
+                    missing = native_gameplay_requested - active_gameplay
+                    unexpected = active_gameplay - native_gameplay_requested
+                    reasons = '; '.join(f'{name}: {status.get("skipped", {}).get(name, "not applied")}' for name in sorted(missing))
+                    fail(f'Gameplay Mods: selection was not fully verified ({reasons}; unexpected: {sorted(unexpected)}). Disable the affected mods and retry.')
+                print('Gameplay Mods: ' + (', '.join(sorted(active_gameplay)) if active_gameplay else 'Off'), flush=True)
             engine_fps = graphics_options.applied_engine_fps(applied)
             # Graphics > V-Sync (sanctuary.ini vertical_sync): the profile keeps it off otherwise.
             if diablo3 and 'SANCTUARY_VSYNC' not in caller_env:

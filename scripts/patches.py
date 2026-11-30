@@ -42,6 +42,179 @@ from pathlib import Path
 EBOOT_BASE=0x400000
 
 
+# Native launcher-owned built-in gameplay patches. The original XML and signatures
+# stay unchanged; no raw address or independent trainer is introduced.
+NATIVE_GAMEPLAY_MODS = {
+    'mod_movement_speed': 'Cheat: Movement speed +25%',
+    'mod_auto_pickup': 'Cheat: Auto pickup',
+    'mod_cube_materials': "Cheat: Kanai's Cube keeps materials",
+    'mod_unlock_difficulties': 'Cheat: Unlock all difficulties',
+}
+
+
+NATIVE_XP_CHOICES = {str(n): f'Cheat: XP multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
+NATIVE_GOLD_CHOICES = {str(n): f'Cheat: Gold multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
+NATIVE_DAMAGE_CHOICES = {str(n): f'Cheat: Damage multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
+NATIVE_REWARD_CHOICES = {'gold_multiplier': NATIVE_GOLD_CHOICES, 'damage_multiplier': NATIVE_DAMAGE_CHOICES}
+NATIVE_LOOT_CHOICES = {key: {str(n): f'Cheat: {label} multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
+                       for key, label in (('legendary_multiplier', 'Legendary'), ('set_multiplier', 'Set item'))}
+NATIVE_XP_ELF_SHA256 = '6583c597564656ea4b8014cfd19d2516504894a109b517bed98794ebbbd1574b'
+
+
+def native_gameplay_patch_names():
+    return (set(NATIVE_GAMEPLAY_MODS.values()) | set(NATIVE_XP_CHOICES.values())
+            | set(NATIVE_GOLD_CHOICES.values()) | set(NATIVE_DAMAGE_CHOICES.values())
+            | {name for choices in NATIVE_LOOT_CHOICES.values() for name in choices.values()})
+
+
+def verify_native_gameplay(names, sfo, lan):
+    if len(set(names).intersection(NATIVE_XP_CHOICES.values())) > 1:
+        raise ValueError('Choose only one XP multiplier.')
+    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items():
+        if len(set(names).intersection(choices.values())) > 1:
+            raise ValueError(f'Choose only one {key.replace("_", " ")}.')
+    if not set(names).intersection(native_gameplay_patch_names()):
+        return
+    if sfo.get('TITLE_ID') != 'CUSA00242' or sfo.get('APP_VER') != '01.47':
+        raise ValueError('Gameplay Mods require CUSA00242 update 01.47.')
+    if str(lan or '').startswith('1'):
+        raise ValueError('Gameplay Mods require offline play; disable LAN mode.')
+
+
+def native_gameplay_names(names, ini, sfo, lan):
+    # Native launcher settings own these exact names, including when switched off.
+    managed = native_gameplay_patch_names()
+    selected = [n for n in names if n not in managed]
+    selected += [name for key, name in NATIVE_GAMEPLAY_MODS.items() if ini.get(key) == '1']
+    xp = NATIVE_XP_CHOICES.get(ini.get('xp_multiplier', '1'))
+    if xp:
+        selected.append(xp)
+    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items():
+        name = choices.get(ini.get(key, '1'))
+        if name:
+            selected.append(name)
+    verify_native_gameplay(selected, sfo, lan)
+    return selected
+
+
+def verify_xp_elf(names, elf, native):
+    if not set(names).intersection(NATIVE_XP_CHOICES.values()):
+        return
+    if not native:
+        raise ValueError('XP multiplier requires the native NEPHALEM launcher.')
+    if hashlib.sha256(elf).hexdigest() != NATIVE_XP_ELF_SHA256:
+        raise ValueError('XP multiplier: executable fingerprint mismatch. Disable XP multiplier and retry.')
+
+
+def verify_xp_external_writes(external, cave):
+    # External absolute writes normally override built-ins. Do not permit them to
+    # alter the audited distribution/award routines or the multiplier cave.
+    protected = [(0x8d2ea0, 0x8d3144), (0x8d3b10, 0x8d3cb8)]
+    if cave is not None:
+        protected.append((cave, cave + 32))
+    if any(offset < end and start < offset + len(data)
+           for offset, data in external for start, end in protected):
+        raise ValueError('XP multiplier conflicts with an external patch; disable the conflicting patch.')
+
+
+def reward_multiplier_requests(names):
+    return {key for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items()
+            if set(names).intersection(choices.values())}
+
+
+def verify_reward_multiplier_elf(requests, elf, native):
+    if not requests:
+        return
+    if not native:
+        raise ValueError('Reward/loot multipliers require the native NEPHALEM launcher.')
+    if hashlib.sha256(elf).hexdigest() != NATIVE_XP_ELF_SHA256:
+        raise ValueError('Reward/loot multiplier: executable fingerprint mismatch. Disable multipliers and retry.')
+
+
+def reward_multiplier_regions(requests, caves):
+    regions = []
+    if 'gold_multiplier' in requests:
+        regions.extend([(0x4f9f60, 0x4f9fd7), (0x58cbd0, 0x58cf90), (0x58cf90, 0x58cfbf)])
+        if 'gold_award_scale' in caves:
+            start = caves['gold_award_scale']
+            regions.append((start, start+80))
+    if 'damage_multiplier' in requests:
+        regions.extend([(0xac6050, 0xac8800), (0x5b1210, 0x5b127f),
+                        (0x767530, 0x767538), (0x4e8940, 0x4e894c)])
+        if 'player_damage_scale' in caves:
+            start = caves['player_damage_scale']
+            regions.append((start, start+64))
+    if 'legendary_multiplier' in requests:
+        regions.extend([(0x9cdd00, 0x9ce200), (0x9d5c00, 0x9d5f40)])
+        for name in ('legendary_a_scale', 'legendary_b_scale'):
+            if name in caves:
+                regions.append((caves[name], caves[name]+48))
+    if 'set_multiplier' in requests:
+        regions.extend([(0x57f600, 0x57f680), (0x9d1ce0, 0x9d1e70), (0x9d6640, 0x9d6890)])
+        if 'set_pool_a_scale' in caves:
+            regions.append((caves['set_pool_a_scale'], caves['set_pool_a_scale']+48))
+    return regions
+
+
+def verify_reward_external_writes(requests, external, caves):
+    protected = reward_multiplier_regions(requests, caves)
+    if any(offset < end and start < offset + len(data)
+           for offset, data in external for start, end in protected):
+        raise ValueError('Reward/loot multiplier conflicts with another patch; disable the conflicting patch.')
+
+
+def verify_reward_multiplier_writes(requests, writes, caves, names=()):
+    expected = []
+    if 'gold_multiplier' in requests:
+        cave = caves.get('gold_award_scale')
+        if cave is None:
+            raise ValueError('Gold multiplier: signature or cave unavailable.')
+        expected.append((0x4f9f85, b'\xe9' + struct.pack('<i', cave-0x4f9f8a)))
+        stubs = [data for at, data in writes if at == cave and len(data) in (77, 80)]
+        if len(stubs) != 1 or stubs[0][-5:] != b'\xe9' + struct.pack('<i', 0x4f9f8a-(cave+len(stubs[0]))):
+            raise ValueError('Gold multiplier: unexpected return edge.')
+        expected.append((cave, stubs[0]))
+    if 'damage_multiplier' in requests:
+        cave = caves.get('player_damage_scale')
+        if cave is None:
+            raise ValueError('Damage multiplier: signature or cave unavailable.')
+        expected.extend((at, struct.pack('<i', cave-at-4)) for at in (0xac6714, 0xac6e93))
+        stubs = [data for at, data in writes if at == cave and len(data) == 54]
+        if len(stubs) != 1 or stubs[0][4:9] != b'\xe8' + struct.pack('<i', 0x4e8940-(cave+9)):
+            raise ValueError('Damage multiplier: unexpected attribute call.')
+        expected.append((cave, stubs[0]))
+    # Require the exact redirects and complete cave bodies, not just the return edge.
+    for key, sites in (
+            ('legendary_multiplier', ((0x9cdea0, 'legendary_a_scale', 'c5fa118550ffffff'),
+                                      (0x9d5e31, 'legendary_b_scale', 'c5fa1145bc'))),
+            ('set_multiplier', ((0x9d1e1b, 'set_pool_a_scale', '448b7510448b602c'),))):
+        if key not in requests:
+            continue
+        selected = [int(n) for n, name in NATIVE_LOOT_CHOICES[key].items() if name in names]
+        if len(selected) != 1:
+            raise ValueError('Loot multiplier: expected one selected value.')
+        n = selected[0]
+        for site, cname, displaced in sites:
+            cave = caves.get(cname)
+            if cave is None:
+                raise ValueError('Loot multiplier: signature or cave unavailable.')
+            original = bytes.fromhex(displaced)
+            if key == 'legendary_multiplier':
+                constant_at = 21 + len(original)
+                stub = (bytes.fromhex('c5fa5905') + struct.pack('<i', constant_at-8) +
+                        bytes.fromhex('c5fa5d05') + struct.pack('<i', constant_at+4-16))
+                data = struct.pack('<ff', float(n), 1.0)
+            else:
+                stub = bytes.fromhex('83b884000000ff74074869db') + struct.pack('<i', n) + bytes.fromhex('4881fbffff1f007e05bbffff1f00')
+                data = b''
+            stub += original + b'\xe9'
+            stub += struct.pack('<i', site+len(original)-(cave+len(stub)+4)) + data
+            expected.extend(((site, b'\xe9'+struct.pack('<i', cave-site-5)+b'\x90'*(len(original)-5)), (cave, stub)))
+    if not all(item in writes for item in expected):
+        raise ValueError('Reward/loot multiplier: unexpected redirect or cave body.')
+    verify_reward_external_writes(requests, [item for item in writes if item not in expected], caves)
+
+
 def game_app_version(game):
     """APP_VER of the game folder's param.sfo ("01.02"), or None when it cannot be read."""
     return game_sfo(game).get('APP_VER')
@@ -650,7 +823,7 @@ def resolution_names(xmls):
     return sorted(found, key=pixels)
 
 
-def merge_patch_files(base, extras, out):
+def merge_patch_files(base, extras, out, *, protect_native_gameplay=False):
     """Writes `out`: the patches of `base` plus those of the mods' patch files (`extras`, in load order).
     A patch with a name that is already there is replaced; a file for other titles or one that does not
     parse is left out with a note. Returns `out`."""
@@ -668,6 +841,8 @@ def merge_patch_files(base, extras, out):
             continue
         for meta in extra.iter('Metadata'):
             name = meta.get('Name')
+            if protect_native_gameplay and name in native_gameplay_patch_names():
+                continue  # Keep the checked-in signature definitions authoritative.
             for old in [m for m in root.iter('Metadata') if m.get('Name') == name]:
                 root.remove(old)
             root.append(meta)
@@ -795,16 +970,48 @@ def main():
         print(f'Patches: no patch profile for {title}: none applied')
         return
     ids,xml,tag,_name=profile
+    native = os.environ.get('SANCTUARY_NATIVE_MSVC') == '1'
     if a.mod_patches:
-        xml=merge_patch_files(xml,a.mod_patches,a.out/'patches-merged.xml')
+        xml=merge_patch_files(xml,a.mod_patches,a.out/'patches-merged.xml',
+                              protect_native_gameplay=native)
     sha=eboot_sha256(a.game_dir)
     print(f'Patches: {title} {game_app_version(a.game_dir)}, eboot.bin sha256 {sha}')
     names=selected_patches(xml,tag,a.extra,os.environ.get('SANCTUARY_PATCHES_ONLY')=='1')
+    if native:
+        try:
+            verify_native_gameplay(names, game_sfo(a.game_dir), os.environ.get('SANCTUARY_LAN'))
+        except ValueError as error:
+            sys.exit(f'Patches: {error}')
     elf=(a.out/'eboot.elf').read_bytes()
     segments=eboot_segments(elf)
     skipped={}
+    caves={}
+    xp_requested = bool(set(names).intersection(NATIVE_XP_CHOICES.values()))
+    reward_requests = reward_multiplier_requests(names)
     try:
-        writes=compile_patches(xml,names,None,segments,eboot_image(elf),skipped,cave_regions(elf),params=params)
+        verify_xp_elf(names, elf, native)
+        verify_reward_multiplier_elf(reward_requests, elf, native)
+        writes=compile_patches(xml,names,None,segments,eboot_image(elf),skipped,cave_regions(elf),caves=caves,params=params)
+        if xp_requested:
+            cave = caves.get('xp_award_scale')
+            if cave is None:
+                raise ValueError('XP multiplier: signature or cave unavailable; disable XP multiplier and retry.')
+            edges = {at: struct.pack('<i', cave-at-4) for at in (0x8d3bb0, 0x8d3cb4)}
+            # Verify both exact rel32 edges; do not allow other merged XML patches
+            # to modify the audited functions or the allocated stub.
+            if not all((at, data) in writes for at, data in edges.items()):
+                raise ValueError('XP multiplier: unexpected award redirect.')
+            # Both immediate encodings fit the same 32-byte cave. Validate the
+            # selected stub's exact length and return edge before excluding it.
+            xp_value = next(int(value) for value, name in NATIVE_XP_CHOICES.items() if name in names)
+            stub_size = 29 if xp_value <= 127 else 32
+            stubs = [data for at, data in writes if at == cave and len(data) == stub_size]
+            if len(stubs) != 1 or stubs[0][-5:] != b'\xe9' + struct.pack('<i', 0x8d2ea0-(cave+stub_size)):
+                raise ValueError('XP multiplier: unexpected return edge.')
+            other = [(at, data) for at, data in writes
+                     if (at, data) not in edges.items() and (at, data) != (cave, stubs[0])]
+            verify_xp_external_writes(other, cave)
+        verify_reward_multiplier_writes(reward_requests, writes, caves, names)
     except ValueError as error:
         sys.exit(f'Patches: {error}')
     for name,reason in skipped.items():
@@ -812,8 +1019,21 @@ def main():
     if a.patches_dir and sha in REFERENCE_SHA256S:
         # Third-party files use the absolute addresses of the reference build, so they are only
         # applied there. After the built-in ones: an external patch of the same bytes wins.
-        writes+=compile_external(external_selection(external_patches(a.patches_dir,{tag,game_app_version(a.game_dir)},xml,ids),
-                                                    a.patches_config),segments)
+        external = external_selection(external_patches(a.patches_dir,{tag,game_app_version(a.game_dir)},xml,ids),
+                                      a.patches_config)
+        if native:
+            external = [item for item in external if item[2].get('Name') not in native_gameplay_patch_names()]
+        external_writes=compile_external(external,segments)
+        if xp_requested:
+            try:
+                verify_xp_external_writes(external_writes, caves.get('xp_award_scale'))
+            except ValueError as error:
+                sys.exit(f'Patches: {error}')
+        try:
+            verify_reward_external_writes(reward_requests, external_writes, caves)
+        except ValueError as error:
+            sys.exit(f'Patches: {error}')
+        writes+=external_writes
     write_patches(a.out,writes)
     applied=[n for n in names if n not in skipped]
     (a.out/'patch_status.json').write_text(json.dumps({'sha256':sha,'applied':applied,'skipped':skipped}))

@@ -398,7 +398,7 @@ if(SANC_NATIVE_GAME)
         RUNTIME_OUTPUT_DIRECTORY "${ROOT}/x64/$<CONFIG>")
     # Force the current controller implementation into the production link.
     # A stale multimedia archive cannot satisfy this marker contract.
-    set(nephalem_runtime_marker "NEPHALEM_RUNTIME_COLOUR_RANGE_0855")
+    set(nephalem_runtime_marker "NEPHALEM_RUNTIME_UPSTREAM_0860")
     target_compile_definitions(nephalem-native-multimedia PRIVATE
         "NEPHALEM_RUNTIME_BUILD_MARKER=\"${nephalem_runtime_marker}\"")
     target_include_directories(nephalem-runtime PRIVATE "${ROOT}" "${ROOT}/src" "${ROOT}/packaging/windows")

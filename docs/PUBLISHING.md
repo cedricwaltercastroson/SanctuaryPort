@@ -1,7 +1,6 @@
 # Source publication checklist
 
-This documentation milestone is v0.8.59; the native executables retain v0.8.58
-functionality and branding. This is a source release, not a standalone installer.
+The source and launcher milestone is v0.8.68; native game runtime code remains v0.8.60. This is a source release, not a standalone installer.
 
 Before staging, verify the intended remote and branch and fetch the remote.
 Review both `git diff` and `git diff --cached`; inspect untracked files with

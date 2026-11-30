@@ -9,8 +9,7 @@
 
 **Diablo III: Reaper of Souls | Native Windows x64 | Vulkan**
 
-Source milestone **v0.8.59** (documentation and publication); launcher and runtime
-functionality remains the v0.8.58 baseline. This is an independent, unofficial
+Source and launcher milestone **v0.8.68** (optional offline gameplay mods and experimental XP, gold, damage and loot multipliers; native game runtime retains v0.8.60 renderer and input code). This is an independent, unofficial
 project derived from [SanctuaryPort](https://github.com/CaduGimenes/SanctuaryPort).
 The original x86-64 game code runs on the host processor, a native runtime
 implements PS4 system services, and the GPU core translates graphics commands
@@ -35,7 +34,7 @@ established. Other title IDs and updates are outside NEPHALEM's current target.
 
 - Native Win32 launcher with Reaper of Souls-inspired artwork, vertical navigation
   and an embedded application icon shared with the runtime.
-- 34 game settings across Graphics, Performance and Overlay, plus separate
+- 44 game settings across Graphics, Performance, Overlay and Gameplay Mods, plus separate
   keyboard, mouse and controller bindings. Apply saves edited settings; Play
   applies staged edits. No interactive in-game settings menu.
 - Automatic primary display aspect matching at startup, using the stock
@@ -53,6 +52,25 @@ established. Other title IDs and updates are outside NEPHALEM's current target.
   The HUD reports successful swapchain present rate and the actual upscaler
   provider when applicable.
 - Native MSVC/MASM production solution and bounded parallel compiler workflow.
+
+### Optional gameplay mods
+
+The Gameplay Mods page exposes four existing upstream signature-checked patches:
+movement speed +25%, automatic item pickup (excluding self-dropped items),
+Kanai's Cube retains crafting materials (ingredients still required and input
+items consumed), and unlock all difficulties through Torment XVI. Each defaults
+to off, takes effect on next launch, and requires CUSA00242 update 01.47 and offline
+play (LAN mode is rejected). If a requested signature fails, launch stops with a
+reason in the log; disable that mod before retrying. Disabling a mod restores
+normal code on next launch, not progress already earned. Back up saves first.
+The independent XP, gold, damage, legendary chance and set weight multipliers offer 1x (off), 2x, 3x, 5x, 10x, 25x, 50x, 100x, 250x, 500x and 1000x.
+They require the exact audited ELF SHA-256. XP retains its two outer award redirects.
+Gold scales positive currency-0 adjustments with reasons 1–4 only, before stock balance checks;
+other currencies, negative adjustments and other transaction reasons are not multiplied.
+Damage scales two existing player-indexed attribute reads after successful player lookup.
+Pickup/reward coverage, special damage, pets and high multiplier behaviour require gameplay validation.
+Legendary chance scales two audited positive probability rolls (clamped to 1.0); set weight scales eligible definitions in the audited pool A helper only, with all positive weights capped at 2,097,151 to protect its 1024-entry signed total. Other loot paths and actual drop rates remain unverified. Neither control guarantees an exact drop count multiplier.
+Use a disposable offline save for initial testing. The hook overflow guards do not guarantee downstream game arithmetic or save storage at extreme values.
 
 DLSS 5 is a future integration target pending suitable developer SDK and Vulkan
 support. It is not an implemented or selectable feature of this release.
@@ -97,7 +115,7 @@ The installer checks the expected binary size and SHA-256, then installs
 only the pinned optional DLL. Select **AMD FSR 3.1 (automatic version)** and
 use the performance HUD's upscaler metric to verify which provider actually
 runs. The DLL is not included in the repository or required for a build.
-See the [provider and fallback details](packaging/windows/native-msvc/VISUAL-STUDIO.md#optional-official-fsr-316).
+See the [native build and provider details](packaging/windows/native-msvc/VISUAL-STUDIO.md).
 
 ## Playing
 
@@ -143,3 +161,11 @@ credits the following contributors and projects:
 
 [GPL-2.0](LICENSE). Third-party code and assets retain their respective licenses.
 The license covers the project's code, not Diablo III or its game assets.
+
+### v0.8.60 selective upstream backports
+
+- Vulkan swapchain acquire synchronization and Windows borderless handling.
+- Adaptive GTAO depth-tile reuse and guarded indexed vertex uploads.
+- Radial menu wheel bindings with configurable hold speed; existing mouse bindings take precedence during migration.
+
+Based on SanctuaryPort commits `97a2ac32f415920e10b13a1addedd14ed1a90188` (Dove2137) and `73f9ec5050e6b3ebb0516b3a591cdc90dcd21131` (CaduGimenes). Native GPU testing remains required.

@@ -167,6 +167,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.mouse_aim_style = std::clamp(i, 0, 1);
     } else if (key == "mouse_aim_sensitivity") {
         v.mouse_aim_sensitivity = value.empty() ? 100 : std::clamp(i, 10, 200);
+    } else if (key == "wheel_turn_speed") {
+        v.wheel_turn_speed = (i >= 30 && i <= 360 && value == std::to_string(i)) ? i : 120;
     } else if (key == "restart_unconfirmed") {
         v.restart_unconfirmed = i != 0;
     } else if (key == "fsr4_auto_exposure") {
@@ -193,6 +195,7 @@ Values& Get() {
 
 void Load() {
     auto& v = Get();
+    v.wheel_turn_speed = 120;
     v.colour_brightness = 100;
     v.colour_gamma = 100;
     v.colour_saturation = 100;
@@ -226,6 +229,7 @@ void Load() {
         {"SANCTUARY_ANISOTROPY", "anisotropy"},            {"SANCTUARY_VIBRATION", "vibration"},
         {"SANCTUARY_MOUSE_PROMPT_DISTANCE", "mouse_prompt_distance"}, {"SANCTUARY_MOUSE_LOCK", "mouse_lock"},
         {"SANCTUARY_MOUSE_AIM_STYLE", "mouse_aim_style"}, {"SANCTUARY_VSYNC", "vsync"}, {"SANCTUARY_MOUSE_AIM_SENSITIVITY", "mouse_aim_sensitivity"},
+        {"SANCTUARY_WHEEL_TURN_SPEED", "wheel_turn_speed"},
         {"SANCTUARY_GTAO", "gtao"},
     };
     for (const auto& [env, key] : env_keys) {

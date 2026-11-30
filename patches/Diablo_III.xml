@@ -745,4 +745,514 @@
             <Line Type="bytes" Address="0x007cf9b9" Value="7f030000" Pattern="c5 fa 10 83 d8 00 00 00 c5 fa 11 45 d8 c5 fa 10 83 dc 00 00 00 c5 fa 11 45 dc c5 fa 10 83 e0 00 00 00 c5 fa 11 45 e0 bf 81 03 00 00 e8 ?? ?? ?? ?? 48" At="40"/>
         </PatchList>
     </Metadata>
+    <!-- Experimental native XP multiplier: only redirect the two outer distribution-to-award edges.
+         Do not hook 0x8D2EA0 itself: its recursive bonus path at 0x8D30B1 must stay unchanged.
+         Rsi is the amount; rax/flags are caller-saved. Preserve other argument registers.
+         Nonpositive/high-bit or overflowing amounts pass through unchanged. Exact ELF hash gated in patches.py. -->
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 2x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b8ffffffffffffff3f 4839c6 7704 486bf602 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 3x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b8aaaaaaaaaaaaaa2a 4839c6 7704 486bf603 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 5x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b89999999999999919 4839c6 7704 486bf605 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 10x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b8cccccccccccccc0c 4839c6 7704 486bf60a e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 25x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b8b81e85eb51b81e05 4839c6 7704 486bf619 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 50x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b85c8fc2f5285c8f02 4839c6 7704 486bf632 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 100x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e13 48b8ae47e17a14ae4701 4839c6 7704 486bf664 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <!-- Experimental gold and player-indexed damage multipliers, independently selectable.
+         Gold scales positive currency-0 transactions with reasons 1-4 only, before native balance checks.
+         Damage scales only the two existing player-indexed attribute reads after successful player lookup.
+         Both bypass arithmetic overflow and retain stock paths for all other cases. -->
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 2x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148baffffffffffffff3f4839d3770c486bd3024839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 2x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c300000000ffffff7e00000040"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 3x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148baaaaaaaaaaaaaaa2a4839d3770c486bd3034839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 3x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c300000000aaaaaa7e00004040"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 5x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148ba99999999999999194839d3770c486bd3054839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 5x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c300000000cccc4c7e0000a040"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 10x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148bacccccccccccccc0c4839d3770c486bd30a4839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 10x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c300000000cccccc7d00002041"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 25x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148bab81e85eb51b81e054839d3770c486bd3194839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 25x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c30000000009d7237d0000c841"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 50x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148ba5c8fc2f5285c8f024839d3770c486bd3324839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 50x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c30000000009d7a37c00004842"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 100x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e3e4585ff75394183fe0172334183fe04772d4885c0782848b9ffffffffffffff7f4829c148baae47e17a14ae47014839d3770c486bd3644839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 100x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c30000000009d7237c0000c842"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <!-- Extended multipliers retain the audited hook sites and cave allocations. -->
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 250x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e16 48b8df4f8d976e128300 4839c6 7707 4869f6fa000000 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 500x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e16 48b8efa7c64b37894100 4839c6 7707 4869f6f4010000 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: XP multiplier 1000x" Note="Experimental offline experience multiplier; exact audited CUSA00242 01.47 executable only." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="xp_award_scale" Value="4885f6 7e16 48b8f753e3a59bc42000 4839c6 7707 4869f6e8030000 e9{rel:xp_award_original:0}"/>
+            <Line Type="bytes" Address="0x00cd3bb0" Pattern="8b 55 d4 b9 01 00 00 00 4c 89 f7 4c 89 fe e8 ec f2 ff ff 41 89 c4 85 db 0f 84 c6" At="15" Value="{rel:xp_award_scale:0}"/>
+            <Line Type="bytes" Address="0x00cd3cb4" Pattern="48 83 c4 08 5b 41 5c 41 5d 41 5e 41 5f 5d e9 e8 f1 ff ff 90 90 90 90 90 90 90 90" At="15" Value="{rel:xp_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="xp_award_scale" Size="32"/>
+        <Target Name="xp_award_original" Address="0x00cd2ea0" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 49 89 ff bf 10 00 00 00 41 89 cc 41 89 d6 48 89 f3 e8 e9 9a c7 ff 45 31 ed 48 85 db 0f 84 5f" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 250x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e414585ff753c4183fe0172364183fe0477304885c0782b48b9ffffffffffffff7f4829c148badf4f8d976e1283004839d3770f4869d3fa0000004839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 500x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e414585ff753c4183fe0172364183fe0477304885c0782b48b9ffffffffffffff7f4829c148baefa7c64b378941004839d3770f4869d3f40100004839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Gold multiplier 1000x" Note="Experimental: positive gold currency acquisition reasons 1-4 only; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="gold_award_scale" Value="4885db7e414585ff753c4183fe0172364183fe0477304885c0782b48b9ffffffffffffff7f4829c148baf753e3a59bc420004839d3770f4869d3e80300004839ca77034889d34889c131c0e9{rel:gold_scale_return:0}"/>
+            <Line Type="bytes" Address="0x008f9f85" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="37" Value="e9{rel:gold_award_scale:0}"/>
+        </PatchList>
+        <Cave Name="gold_award_scale" Size="80"/>
+        <Target Name="gold_scale_return" Address="0x008f9f8a" Pattern="55 48 89 e5 41 57 41 56 41 55 41 54 53 50 41 89 d7 48 89 f3 45 89 c5 41 89 ce 49 89 fc 44 89 fe e8 0b 30 09 00 48 89 c1 31 c0 48 01 d9 48 85 d9 78 37 48 85 db 4c 89 e7 44 89 fe 48 89 da 0f 9f c0 31 c9 45 85 ed 44 0f b6 e8 44" At="42"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 250x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c3000000006e12837b00007a43"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 500x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c3000000006e12037b0000fa43"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Damage multiplier 1000x" Note="Experimental: existing player-indexed outgoing damage path; exact audited build." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="player_damage_scale" Value="4883ec08e8{rel:damage_attribute_original:0}4883c408c5f82e05150000007612c5f82e050f0000007708c5fa590509000000c3000000006e12837a00007a44"/>
+            <Line Type="bytes" Address="0x00ec6714" Pattern="8b 30 bf a9 05 00 00 e8 26 0e ca ff 48 8b bd b8 fc ff ff 89 c6 e8 28 22 a2 ff c5 fa 11 85 d8 fc ff ff 31 db" At="22" Value="{rel:player_damage_scale:0}"/>
+            <Line Type="bytes" Address="0x00ec6e93" Pattern="8b 30 bf a9 05 00 00 e8 a7 06 ca ff 48 8b bd b8 fc ff ff 89 c6 e8 a9 1a a2 ff c5 fa 11 85 d8 fc ff ff c5 fa 10 85 7c fc ff ff" At="22" Value="{rel:player_damage_scale:0}"/>
+        </PatchList>
+        <Cave Name="player_damage_scale" Size="64"/>
+        <Target Name="damage_attribute_original" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00 00 e8 ba 14 28 00" At="0"/>
+    </Metadata>
+    <!-- Experimental loot rolls and bounded set pool A weights. -->
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 2x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}000000400000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}000000400000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 3x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}000040400000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}000040400000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 5x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}0000a0400000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}0000a0400000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 10x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}000020410000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}000020410000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 25x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}0000c8410000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}0000c8410000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 50x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}000048420000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}000048420000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 100x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}0000c8420000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}0000c8420000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 250x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}00007a430000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}00007a430000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 500x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}0000fa430000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}0000fa430000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Legendary multiplier 1000x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="legendary_a_scale" Value="c5fa5905{rel:legendary_a_factor:0}c5fa5d05{rel:legendary_a_one:0}c5fa118550ffffffe9{rel:legendary_a_return:0}00007a440000803f"/>
+            <Line Type="bytes" Address="0x00dcdea0" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="10" Value="e9{rel:legendary_a_scale:0}909090"/>
+            <Line Type="bytes" Target="legendary_b_scale" Value="c5fa5905{rel:legendary_b_factor:0}c5fa5d05{rel:legendary_b_one:0}c5fa1145bce9{rel:legendary_b_return:0}00007a440000803f"/>
+            <Line Type="bytes" Address="0x00dd5e31" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="14" Value="e9{rel:legendary_b_scale:0}"/>
+        </PatchList>
+        <Target Name="legendary_a_factor" Cave="legendary_a_scale" At="29"/>
+        <Target Name="legendary_a_one" Cave="legendary_a_scale" At="33"/>
+        <Cave Name="legendary_a_scale" Size="48"/>
+        <Target Name="legendary_a_return" Address="0x00dcdea8" Pattern="c5 f8 2e 05 c6 11 6d 00 76 3e c5 fa 11 85 50 ff ff ff e8 83 a3 f1 ff 48 8d b8 c8 01 00 00 e8 47" At="18"/>
+        <Target Name="legendary_b_factor" Cave="legendary_b_scale" At="26"/>
+        <Target Name="legendary_b_one" Cave="legendary_b_scale" At="30"/>
+        <Cave Name="legendary_b_scale" Size="48"/>
+        <Target Name="legendary_b_return" Address="0x00dd5e36" Pattern="c5 f8 2e 05 99 92 6c 00 0f 86 f7 00 00 00 c5 fa 11 45 bc e8 f5 23 f1 ff 48 8d b8 c8 01 00 00 e8 b9 73" At="19"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 2x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db020000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 3x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db030000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 5x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db050000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 10x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db0a0000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 25x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db190000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 50x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db320000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 100x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869db640000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 250x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbfa0000004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 500x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbf40100004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Set item multiplier 1000x" Note="Experimental offline candidate; exact audited build; limited loot-path coverage." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="set_pool_a_scale" Value="83b884000000ff74074869dbe80300004881fbffff1f007e05bbffff1f00448b7510448b602ce9{rel:set_pool_a_return:0}"/>
+            <Line Type="bytes" Address="0x00dd1e1b" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="4" Value="e9{rel:set_pool_a_scale:0}909090"/>
+        </PatchList>
+        <Cave Name="set_pool_a_scale" Size="48"/>
+        <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
+    </Metadata>
 </Patch>

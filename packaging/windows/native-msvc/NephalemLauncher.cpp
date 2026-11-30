@@ -19,16 +19,17 @@
 #include "NephalemAppIcon.h"
 #include "NephalemControls.h"
 #include "NephalemGameSettings.h"
+#include "NephalemSliderVisual.h"
 #include "NephalemPython.h"
 namespace fs = std::filesystem;
 static fs::path exeDir, root, logPath;
 static HWND folderEdit, play, status, modeBox, presetBox,
     controllerBox, visibilityBox, restoreBox, errorsBox, heading, subtitle;
 static std::array<HWND,Nephalem::count> bindingEdits{};
-static constexpr int pageCount=6;
-static constexpr int navBaseId=600, exitId=606, bannerResourceId=101;
+static constexpr int pageCount=7;
+static constexpr int navBaseId=600, exitId=607, bannerResourceId=101;
 static constexpr int clientWidth=1040, clientHeight=716, pageOffsetX=180, pageOffsetY=90;
-static constexpr const wchar_t* pageNames[pageCount]={L"Home",L"Controls",L"Settings",L"Graphics",L"Performance",L"Overlay"};
+static constexpr const wchar_t* pageNames[pageCount]={L"Home",L"Controls",L"Settings",L"Graphics",L"Performance",L"Overlay",L"Gameplay Mods"};
 static std::array<HWND,pageCount> navigation{};
 static int currentPage=0;
 static HBITMAP bannerBitmap=nullptr;
@@ -266,33 +267,69 @@ static void drawChrome(HDC dc, const RECT& client) {
     }
     RECT rule{25,641,177,643}; paintRect(dc,rule,gold);
 }
-static LRESULT drawSlider(NMCUSTOMDRAW& d) {
-    const bool enabled=IsWindowEnabled(d.hdr.hwndFrom)!=FALSE;
-    if(d.dwDrawStage==CDDS_PREPAINT) {
-        RECT client{}; GetClientRect(d.hdr.hwndFrom,&client); paintRect(d.hdc,client,bg);
-        return CDRF_NOTIFYITEMDRAW|CDRF_NOTIFYPOSTPAINT;
+// Draw the whole native trackbar in one pass. Separate NM_CUSTOMDRAW item
+// callbacks can be clipped to stale native thumb/channel invalidation rectangles.
+static void drawSlider(HWND h,HDC dc,const RECT& client) {
+    paintRect(dc,client,bg);
+    RECT channel{},thumb{};
+    SendMessageW(h,TBM_GETCHANNELRECT,0,reinterpret_cast<LPARAM>(&channel));
+    SendMessageW(h,TBM_GETTHUMBRECT,0,reinterpret_cast<LPARAM>(&thumb));
+    const auto rect=[](const RECT& r) { return NephalemSlider::Rect{
+        static_cast<int>(r.left),static_cast<int>(r.top),static_cast<int>(r.right),static_cast<int>(r.bottom)}; };
+    const auto g=NephalemSlider::geometry(client.right,client.bottom,rect(channel),rect(thumb),
+        static_cast<int>(SendMessageW(h,TBM_GETPOS,0,0)),
+        static_cast<int>(SendMessageW(h,TBM_GETRANGEMIN,0,0)),
+        static_cast<int>(SendMessageW(h,TBM_GETRANGEMAX,0,0)));
+    if(!g.valid) return;
+    const bool enabled=IsWindowEnabled(h)!=FALSE;
+    const RECT track{g.track.left,g.track.top,g.track.right,g.track.bottom};
+    paintRect(dc,track,field); outline(dc,track,line);
+    RECT fill{track.left+1,track.top+1,g.fillRight,track.bottom-1};
+    if(fill.right>fill.left && fill.bottom>fill.top) {
+        paintRect(dc,fill,enabled?accent:edge);
+        if(enabled) { RECT glow=fill; glow.bottom=glow.top+1; paintRect(dc,glow,spectral); }
     }
-    if(d.dwDrawStage==CDDS_ITEMPREPAINT && d.dwItemSpec==TBCD_CHANNEL) {
-        RECT r=d.rc; const LONG mid=(r.top+r.bottom)/2; r.top=mid-3; r.bottom=mid+4;
-        paintRect(d.hdc,r,field); outline(d.hdc,r,line);
-        RECT thumb{}; SendMessageW(d.hdr.hwndFrom,TBM_GETTHUMBRECT,0,reinterpret_cast<LPARAM>(&thumb));
-        RECT fill{r.left+1,r.top+1,std::clamp((thumb.left+thumb.right)/2,r.left+1,r.right-1),r.bottom-1};
-        paintRect(d.hdc,fill,enabled?accent:edge);
-        if(enabled && fill.right>fill.left) { RECT glow=fill; glow.bottom=glow.top+1; paintRect(d.hdc,glow,spectral); }
-        return CDRF_SKIPDEFAULT;
+    POINT diamond[]={{g.x,g.y-g.ry},{g.x+g.rx,g.y},{g.x,g.y+g.ry},{g.x-g.rx,g.y}};
+    SetDCBrushColor(dc,enabled?accent:field); SetDCPenColor(dc,enabled?spectral:line);
+    auto brush=SelectObject(dc,GetStockObject(DC_BRUSH)); auto pen=SelectObject(dc,GetStockObject(DC_PEN));
+    Polygon(dc,diamond,4); SelectObject(dc,pen); SelectObject(dc,brush);
+    if(GetFocus()==h) { RECT focus=client; InflateRect(&focus,-1,-1); DrawFocusRect(dc,&focus); }
+}
+static LRESULT CALLBACK sliderPaint(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
+    if(msg==WM_ERASEBKGND) return 1;
+    if(msg==WM_PAINT) {
+        PAINTSTRUCT ps{}; HDC dc=BeginPaint(h,&ps); RECT client{}; GetClientRect(h,&client);
+        if(dc && client.right>0 && client.bottom>0) {
+            HDC mem=CreateCompatibleDC(dc);
+            HBITMAP bitmap=mem?CreateCompatibleBitmap(dc,client.right,client.bottom):nullptr;
+            HGDIOBJ old=bitmap?SelectObject(mem,bitmap):nullptr;
+            if(old && old!=HGDI_ERROR) {
+                drawSlider(h,mem,client);
+                BitBlt(dc,0,0,client.right,client.bottom,mem,0,0,SRCCOPY);
+                SelectObject(mem,old);
+            } else drawSlider(h,dc,client);
+            if(bitmap) DeleteObject(bitmap);
+            if(mem) DeleteDC(mem);
+        }
+        EndPaint(h,&ps); return 0;
     }
-    if(d.dwDrawStage==CDDS_ITEMPREPAINT && d.dwItemSpec==TBCD_THUMB) {
-        RECT r=d.rc; const LONG x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
-        POINT diamond[]={{x,y-9},{x+7,y},{x,y+9},{x-7,y}};
-        SetDCBrushColor(d.hdc,enabled?accent:field); SetDCPenColor(d.hdc,enabled?spectral:line);
-        auto brush=SelectObject(d.hdc,GetStockObject(DC_BRUSH)); auto pen=SelectObject(d.hdc,GetStockObject(DC_PEN));
-        Polygon(d.hdc,diamond,4); SelectObject(d.hdc,pen); SelectObject(d.hdc,brush);
-        return CDRF_SKIPDEFAULT;
+    if(msg==WM_PRINTCLIENT) {
+        RECT client{}; GetClientRect(h,&client); drawSlider(h,reinterpret_cast<HDC>(wp),client); return 0;
     }
-    if(d.dwDrawStage==CDDS_POSTPAINT && GetFocus()==d.hdr.hwndFrom) {
-        RECT r{}; GetClientRect(d.hdr.hwndFrom,&r); InflateRect(&r,-1,-1); DrawFocusRect(d.hdc,&r);
+    if(msg==WM_NCDESTROY) { RemoveWindowSubclass(h,sliderPaint,1); return DefSubclassProc(h,msg,wp,lp); }
+    // Keep native input, range, focus, accessibility and mouse capture behaviour.
+    const LRESULT result=DefSubclassProc(h,msg,wp,lp);
+    switch(msg) {
+    case TBM_SETPOS: case TBM_SETRANGE: case TBM_SETRANGEMIN: case TBM_SETRANGEMAX:
+    case WM_SIZE: case WM_SHOWWINDOW: case WM_ENABLE: case WM_SETFOCUS: case WM_KILLFOCUS:
+    case WM_LBUTTONDOWN: case WM_LBUTTONUP: case WM_CAPTURECHANGED:
+    case WM_KEYDOWN: case WM_KEYUP: case WM_MOUSEWHEEL: case WM_THEMECHANGED:
+        InvalidateRect(h,nullptr,FALSE); break;
+    case WM_MOUSEMOVE:
+        if(GetCapture()==h) InvalidateRect(h,nullptr,FALSE);
+        break;
     }
-    return CDRF_DODEFAULT;
+    return result;
 }
 static LRESULT CALLBACK checkPaint(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
     if(msg==WM_ERASEBKGND) return 1;
@@ -392,7 +429,9 @@ static void setGameOption(size_t i,const std::string& value) {
     if(opt.choices.empty()) {
         int n=0; if(!NephalemGame::number(value,n)) throw std::runtime_error("Invalid slider value.");
         SendMessageW(gameEdits[i],TBM_SETPOS,TRUE,n);
-        SetWindowTextW(gameValueLabels[i],(wide(value)+(std::string_view(opt.key)=="frame_rate"?L" FPS":L"%")).c_str());
+        SetWindowTextW(gameValueLabels[i],NephalemSlider::valueLabel(opt.key,
+            static_cast<int>(SendMessageW(gameEdits[i],TBM_GETPOS,0,0))).c_str());
+        InvalidateRect(gameEdits[i],nullptr,FALSE);
     } else if(opt.choices==NephalemGame::toggle) {
         SendMessageW(gameEdits[i],BM_SETCHECK,value=="1"?BST_CHECKED:BST_UNCHECKED,0);
     }
@@ -485,7 +524,8 @@ static void saveGameSettings() {
 static void createGamePages(HWND wnd) {
     const wchar_t* descriptions[]={L"Automatic resolution and aspect. Colour: 100% is neutral (SDR). GTAO may cause visual artefacts.",
         L"Game and performance settings. Apply saves changes; Play applies them on next launch.",
-        L"Configure the in-game performance HUD; the F8 control legend is independent."};
+        L"Configure the in-game performance HUD; the F8 control legend is independent.",
+        L"Optional offline mods for CUSA00242 update 1.47. All are off by default; multipliers are experimental."};
     int rows[pageCount]{};
     for(int page=3;page<pageCount;++page) {
         add(page,wnd,L"STATIC",descriptions[page-3],0,20,66,820,24);
@@ -495,6 +535,8 @@ static void createGamePages(HWND wnd) {
         add(page,wnd,L"BUTTON",L"Reset all defaults",WS_TABSTOP,515,472,175,32,resetAllGameId);
         add(page,wnd,L"STATIC",L"Reset stages defaults; Apply saves. Play also saves staged changes.",0,20,442,820,23);
     }
+    add(6,wnd,L"STATIC",L"Pickup excludes items you drop yourself. Cube recipes still consume input items. Loot multipliers are experimental; set weight covers pool A only.",0,20,351,820,42);
+    add(6,wnd,L"STATIC",L"Mods apply at launch. Back up saves before use; earned progress and items may persist after disabling.",0,20,397,820,40);
     for(const auto& opt:NephalemGame::options) {
         const int row=rows[opt.page]++, y=97+row*28;
         add(opt.page,wnd,L"STATIC",opt.label,0,20,y+3,410,23);
@@ -506,12 +548,14 @@ static void createGamePages(HWND wnd) {
             edit=add(opt.page,wnd,L"COMBOBOX",L"",CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_TABSTOP|WS_VSCROLL,435,y,395,220);
             for(const auto& c:opt.choices) SendMessageW(edit,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(c.second.c_str()));
         } else {
-            edit=add(opt.page,wnd,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,435,y,315,26);
+            edit=add(opt.page,wnd,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|WS_TABSTOP,435,y,275,26);
+            if(!edit || !SetWindowSubclass(edit,sliderPaint,1,0))
+                throw std::runtime_error("Cannot initialize native slider painting.");
             SendMessageW(edit,TBM_SETRANGEMIN,FALSE,opt.lo);
             SendMessageW(edit,TBM_SETRANGEMAX,TRUE,opt.hi);
             SendMessageW(edit,TBM_SETLINESIZE,0,1);
             SendMessageW(edit,TBM_SETPAGESIZE,0,10);
-            valueLabel=add(opt.page,wnd,L"STATIC",L"",SS_RIGHT,755,y+3,75,23);
+            valueLabel=add(opt.page,wnd,L"STATIC",L"",SS_RIGHT,715,y+3,115,23);
         }
         if(!edit || (opt.choices.empty() && !valueLabel)) throw std::runtime_error("Cannot create game setting control.");
         gameValueLabels.push_back(valueLabel);
@@ -605,13 +649,13 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         mainWindow=wnd;
         // Navigation buttons retain native keyboard focus and activation.
         // Display order is independent of existing schema page indices.
-        constexpr int order[]={0,3,4,5,1,2};
+        constexpr int order[]={0,3,4,5,6,1,2};
         for(int row=0;row<pageCount;++row) {
             const int page=order[row];
             navigation[page]=control(wnd,L"BUTTON",pageNames[page],WS_TABSTOP,22,168+row*48,158,40,navBaseId+page);
             if(!navigation[page]) return -1;
         }
-        control(wnd,L"BUTTON",L"Exit",WS_TABSTOP,22,456,158,40,exitId);
+        control(wnd,L"BUTTON",L"Exit",WS_TABSTOP,22,504,158,40,exitId);
         heading=add(0,wnd,L"STATIC",L"Enter Sanctuary",SS_CENTER,20,66,820,40);
         SendMessageW(heading,WM_SETFONT,(WPARAM)titleFont,TRUE);
         subtitle=add(0,wnd,L"STATIC",L"DIABLO III  |  REAPER OF SOULS  |  2.7.7  |  CUSA00242",SS_CENTER,20,110,820,24);
@@ -632,9 +676,9 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         controllerBox=add(1,wnd,L"BUTTON",L"Physical controller",BS_AUTOCHECKBOX|WS_TABSTOP,680,80,160,24);
         add(1,wnd,L"BUTTON",L"Restore defaults",WS_TABSTOP,680,110,160,24,resetId);
         add(1,wnd,L"STATIC",L"Custom PS4 bindings apply everywhere. F8 shows the resolved bindings.",0,20,114,650,24);
-        add(1,wnd,L"STATIC",L"WASD moves by default. Mouse buttons and wheel can be bound to PS4 actions.",0,20,145,820,24);
+        add(1,wnd,L"STATIC",L"WASD moves; mouse wheel turns the radial menus by default.",0,20,145,820,24);
         for(size_t i=0;i<Nephalem::count;++i) {
-            int x=20+(i>=13?420:0), y=204+(int)(i%13)*27;
+            int x=20+(i>=14?420:0), y=180+(int)(i%14)*26;
             add(1,wnd,L"STATIC",wide(Nephalem::bindings[i].label).c_str(),0,x,y+3,145,22);
             bindingEdits[i]=add(1,wnd,L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,x+145,y,186,23);
             SendMessageW(bindingEdits[i],EM_SETLIMITTEXT,100,0);
@@ -646,7 +690,7 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         errorsBox=add(2,wnd,L"BUTTON",L"Display game crash notifications",BS_AUTOCHECKBOX|WS_TABSTOP,20,200,400,26);
         add(2,wnd,L"STATIC",L"Automatic primary display aspect matching: always on",0,20,235,620,26);
         add(2,wnd,L"STATIC",L"Matches game rendering on next launch. Uses the existing render pixel budget; fullscreen fills the matching display.",0,20,267,820,40);
-        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.58  |  Ready. Existing saves are preserved.",0,22,665,636,38);
+        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.68  |  Ready. Existing saves are preserved.",0,22,665,636,38);
         try { createGamePages(wnd); }
         catch(const std::exception& e) { MessageBoxA(wnd,e.what(),"NEPHALEM",MB_OK|MB_ICONERROR); return -1; }
         setControls(settings); setPage(0); updatingControls=false;
@@ -666,7 +710,7 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
                     if(!gameSettingsChanged() || MessageBoxW(wnd,L"Discard unsaved game settings?",L"NEPHALEM",MB_YESNO|MB_DEFBUTTON2)==IDYES) loadGameSettings();
                 } else {
                     const int page=currentPage;
-                    if(id==resetAllGameId && MessageBoxW(wnd,L"Stage defaults for Graphics, Performance and Overlay? Custom controls and saves are not affected.",L"NEPHALEM",MB_YESNO|MB_DEFBUTTON2)!=IDYES) return 0;
+                    if(id==resetAllGameId && MessageBoxW(wnd,L"Stage defaults for Graphics, Performance, Overlay and Gameplay Mods? Custom controls and saves are not affected.",L"NEPHALEM",MB_YESNO|MB_DEFBUTTON2)!=IDYES) return 0;
                     for(size_t i=0;i<NephalemGame::options.size();++i) {
                         const auto& opt=NephalemGame::options[i];
                         if(id==resetAllGameId || opt.page==page) {
@@ -701,18 +745,10 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_HSCROLL: {
         const auto sender=reinterpret_cast<HWND>(lp);
         for(size_t i=0;i<gameEdits.size();++i) if(sender==gameEdits[i] && gameValueLabels[i]) {
-            const auto value=getGameOption(i);
-            SetWindowTextW(gameValueLabels[i],(wide(value)+(std::string_view(NephalemGame::options[i].key)=="frame_rate"?L" FPS":L"%")).c_str());
+            SetWindowTextW(gameValueLabels[i],NephalemSlider::valueLabel(NephalemGame::options[i].key,
+                static_cast<int>(SendMessageW(sender,TBM_GETPOS,0,0))).c_str());
+            InvalidateRect(sender,nullptr,FALSE);
             break;
-        }
-        return 0;
-    }
-    case WM_NOTIFY: {
-        auto* note=reinterpret_cast<NMHDR*>(lp);
-        if(note && note->code==NM_CUSTOMDRAW &&
-           std::find(gameEdits.begin(),gameEdits.end(),note->hwndFrom)!=gameEdits.end()) {
-            wchar_t cls[64]{}; GetClassNameW(note->hwndFrom,cls,64);
-            if(wcscmp(cls,TRACKBAR_CLASSW)==0) return drawSlider(*reinterpret_cast<NMCUSTOMDRAW*>(lp));
         }
         return 0;
     }
@@ -804,7 +840,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         if(!RegisterClassExW(&wc)) return 1;
         constexpr DWORD windowStyle=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
         RECT bounds{0,0,clientWidth,clientHeight}; AdjustWindowRectEx(&bounds,windowStyle,FALSE,0);
-        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.58",windowStyle,
+        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.68",windowStyle,
             CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
         if(!wnd) return 1;
         const BOOL dark=TRUE; DwmSetWindowAttribute(wnd,20,&dark,sizeof(dark));

@@ -285,7 +285,7 @@ void KeyLegend(float top_offset = 0.0f) {
     } else {
         // Actual resolved mappings, not launcher defaults. Two columns keep the guide compact.
         int count=0;
-        while (count<26 && nephalem_key_legend_row(count)) ++count;
+        while (count<28 && nephalem_key_legend_row(count)) ++count;
         if (ImGui::BeginTable("##key-legend-columns", viewport->WorkSize.x >= 720 * base_scale ? 2 : 1,
                               ImGuiTableFlags_SizingFixedFit)) {
             for (int i=0; i<count; ++i) {

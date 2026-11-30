@@ -20,6 +20,15 @@ int main() {
     }
     std::istringstream old("[Controls]\nmode=0\nmove_up=W\ncross=Space\n");
     assert(parse(old).map[0]=="W");
+    assert(keymap(defaults()).find("wheel_cw=Wheel Down")!=std::string::npos);
+    assert(keymap(defaults(3)).find("wheel_ccw=None")!=std::string::npos);
+    std::istringstream oldWheel("[Controls]\nl1=R|Wheel Up\n");
+    auto migratedWheel=parse(oldWheel);
+    assert(keymap(migratedWheel).find("l1=R|Wheel Up")!=std::string::npos);
+    assert(keymap(migratedWheel).find("wheel_ccw=None")!=std::string::npos);
+    assert(keymap(migratedWheel).find("wheel_cw=Wheel Down")!=std::string::npos);
+    std::istringstream customWheel("[Controls]\nwheel_cw=T\nwheel_ccw=None\n");
+    assert(keymap(parse(customWheel)).find("wheel_cw=T,wheel_ccw=None")!=std::string::npos);
     s.map[8]="W"; assert(rejected(s));
     s=defaults(); s.map[8]="Space|P|V"; assert(!rejected(s));
     s.map[8]="Space|P|V|B"; assert(rejected(s));

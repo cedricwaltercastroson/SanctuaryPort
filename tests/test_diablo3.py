@@ -569,13 +569,14 @@ class Diablo3PatchTests(unittest.TestCase):
             self.SMOOTH, self.MYSTIC, graphics_options.FIXED_SCALE_PATCH,
             graphics_options.FOREGROUND_CAP_PATCH, graphics_options.COOP_EFFECTS,
             graphics_options.PC_CAMERA_ZOOM, *self.TEXT_PATCHES}
+        expected |= set(patches.NATIVE_XP_CHOICES.values()) | set(patches.NATIVE_GOLD_CHOICES.values()) | set(patches.NATIVE_DAMAGE_CHOICES.values())
         self.assertEqual(names, expected)
         # The sizes, frame limits and reflection sizes are Presets of parameterised patches: each is
         # checked as the entries (1.47, 1.00) it stands for.
         entries = [m for m in ET.parse(xml).getroot().iter('Metadata') if not m.get('Params')]
         entries += [m for found in patches.preset_patches(xml, '01.47').values() for m in found]
         for meta in entries:
-            if (meta.get('Name') in self.OFFLINE_NAMES | self.CHEATS
+            if (meta.get('Name') in self.OFFLINE_NAMES | self.CHEATS | patches.native_gameplay_patch_names()
                     | {self.SMOOTH, self.MYSTIC, graphics_options.FIXED_SCALE_PATCH,
                        graphics_options.FOREGROUND_CAP_PATCH, *self.TEXT_PATCHES}
                     or meta.get('Name').startswith(graphics_options.MSAA_PREFIX)):

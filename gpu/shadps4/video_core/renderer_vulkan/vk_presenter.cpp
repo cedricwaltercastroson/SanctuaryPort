@@ -42,6 +42,7 @@
 #include <sstream>
 #include <system_error>
 #include <vector>
+#include <utility>
 #include <vk_mem_alloc.h>
 #ifdef MemoryBarrier
 #undef MemoryBarrier // sanctuary: winnt.h macro (through fmt), clashes with vk::MemoryBarrier
@@ -56,6 +57,7 @@ struct PresentStats {
     bool on = std::getenv("SANCTUARY_FRAME_STATS") != nullptr;
     std::atomic<u64> frame_wait_ns{0}, ahead_wait_ns{0};
     u64 shown = 0, acquire_ns = 0, acquire_max_ns = 0, present_ns = 0, present_max_ns = 0;
+    u64 ahead_ns = 0;
     std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
 
     static u64 Since(std::chrono::steady_clock::time_point t) {
@@ -348,6 +350,7 @@ Presenter::Presenter(Frontend::WindowSDL& window_, AmdGpu::Liverpool* liverpool_
       texture_cache{rasterizer->GetTextureCache()} {
     const u32 num_images = swapchain.GetImageCount();
     const vk::Device device = instance.GetDevice();
+    swapchain.SetAcquireWaitScheduler(&present_scheduler);
 
     // Create presentation frames.
     present_frames.resize(num_images);
@@ -893,6 +896,7 @@ void Presenter::PresentLoadingFrame() {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
     }
     if (!swapchain.AcquireNextImage()) {
+        swapchain.Recreate(window.GetWidth(), window.GetHeight());
         return;
     }
     const vk::Image image = swapchain.Image();
@@ -992,6 +996,8 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     if (!swapchain.AcquireNextImage()) {
         swapchain.Recreate(window.GetWidth(), window.GetHeight());
         if (!swapchain.AcquireNextImage()) {
+            // Release a possibly suboptimal acquired image before the next attempt.
+            swapchain.Recreate(window.GetWidth(), window.GetHeight());
             // User resizes the window too fast and GPU can't keep up. Skip this frame.
             LOG_WARNING(Render_Vulkan, "Skipping frame!");
             free_frame();
@@ -1144,7 +1150,8 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
     SanctuaryOverlay::RecordPresent(presented);
     if (g_present_stats.on && is_game_frame) {
-        g_present_stats.Shown(u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        g_present_stats.Shown(std::exchange(g_present_stats.ahead_ns, 0) +
+                                  u64(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                       acquire_end - acquire_start).count()),
                               PresentStats::Since(present_start));
     }
@@ -1152,6 +1159,12 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     free_frame();
     if (!is_reusing_frame && is_game_frame) {
         DebugState.IncFlipFrameNum();
+    }
+    // Acquire ahead only after a successful present, with a valid window.
+    if (presented && window.GetWidth() && window.GetHeight()) {
+        const auto ahead_start = std::chrono::steady_clock::now();
+        swapchain.AcquireAhead();
+        if (g_present_stats.on) g_present_stats.ahead_ns += PresentStats::Since(ahead_start);
     }
 }
 

@@ -11,12 +11,13 @@ class NativeGameSettingsTest(unittest.TestCase):
         overlay = (ROOT / 'gpu/shim/sanctuary_overlay.cpp').read_text()
         hidden = {'vsync', 'fps_limit', 'engine_fps', 'stale_readback', 'deferred_readback', 'render_resolution'}
         keys = {'display_mode','temporal_aa','fxaa','gtao','fsr1','rcas','rcas_strength','anisotropy','colour_brightness','colour_gamma','colour_saturation',
-                'frames_queued','async_shaders','vibration','mouse_lock','show_fps',
-                'overlay_scale','overlay_corner','overlay_opacity','overlay_layout'}
+                'frames_queued','async_shaders','vibration','mouse_lock','wheel_turn_speed','show_fps',
+                'overlay_scale','overlay_corner','overlay_opacity','overlay_layout',
+                'mod_movement_speed','mod_auto_pickup','mod_cube_materials','mod_unlock_difficulties','xp_multiplier','gold_multiplier','damage_multiplier','legendary_multiplier','set_multiplier'}
         keys |= {'overlay_' + x for x in ('fps', 'frametime', 'upscaler', 'gpu', 'cpu', 'ram', 'vram')}
         schema = (NATIVE / 'NephalemGameSettings.h').read_text()
-        exposed = set(re.findall(r'\{"(\w+)",L"[^"\n]+",[345],', schema))
-        self.assertEqual(len(exposed), 34)
+        exposed = set(re.findall(r'\{"(\w+)",L"[^"\n]+",[3456],', schema))
+        self.assertEqual(len(exposed), 44)
         self.assertFalse(keys - exposed, keys - exposed)
         self.assertFalse(hidden & exposed)
         self.assertTrue({'frame_rate', 'vertical_sync', 'pc_camera_zoom', 'dynamic_resolution'} <= exposed)
