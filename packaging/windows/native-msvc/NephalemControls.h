@@ -44,7 +44,7 @@ inline std::string trim(std::string s) {
 struct Settings {
     // 1 = custom keyboard / optional controller, 3 = controller only.
     int mode=1, visibility=0;
-    bool controller=true, restore=true, errors=true;
+    bool controller=true, restore=true, errors=true, logMode=false;
     std::array<std::string,count> map{};
 };
 inline Settings defaults(int mode=1) {
@@ -89,7 +89,7 @@ inline std::string serialize(const Settings& s) {
     keymap(s);
     std::ostringstream out; out<<"[Controls]\nmode="<<s.mode<<"\ncontroller="<<s.controller<<'\n';
     for(size_t i=0;i<count;++i) out<<bindings[i].id<<'='<<trim(s.map[i])<<'\n';
-    out<<"[General]\nvisibility="<<s.visibility<<"\nrestore="<<s.restore<<"\nerrors="<<s.errors<<'\n'; return out.str();
+    out<<"[General]\nvisibility="<<s.visibility<<"\nrestore="<<s.restore<<"\nerrors="<<s.errors<<"\nlog_mode="<<s.logMode<<'\n'; return out.str();
 }
 inline Settings parse(std::istream& in) {
     Settings s=defaults(); std::string line;
@@ -101,6 +101,7 @@ inline Settings parse(std::istream& in) {
         auto k=trim(line.substr(0,p)),v=trim(line.substr(p+1));
         if(k=="mode") s.mode=number(v); else if(k=="controller") s.controller=boolean(v);
         else if(k=="visibility") s.visibility=number(v); else if(k=="restore") s.restore=boolean(v); else if(k=="errors") s.errors=boolean(v);
+        else if(k=="log_mode") s.logMode=boolean(v);
         else if(k=="match_display") continue; // Legacy opt-out is retired.
         else for(size_t i=0;i<count;++i) if(k==bindings[i].id) { s.map[i]=v; explicitRow[i]=true; }
     }

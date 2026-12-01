@@ -570,7 +570,8 @@ class Diablo3PatchTests(unittest.TestCase):
             graphics_options.FOREGROUND_CAP_PATCH, graphics_options.COOP_EFFECTS,
             graphics_options.PC_CAMERA_ZOOM, *self.TEXT_PATCHES}
         expected |= set(patches.NATIVE_XP_CHOICES.values()) | set(patches.NATIVE_GOLD_CHOICES.values()) | set(patches.NATIVE_DAMAGE_CHOICES.values())
-        expected |= {name for choices in patches.NATIVE_LOOT_CHOICES.values() for name in choices.values()}
+        expected |= {name for choices in {**patches.NATIVE_LOOT_CHOICES, **patches.NATIVE_QUALITY_CHOICES}.values() for name in choices.values()}
+        expected |= set(patches.NATIVE_GAMEPLAY_MODS.values())
         self.assertEqual(names, expected)
         # The sizes, frame limits and reflection sizes are Presets of parameterised patches: each is
         # checked as the entries (1.47, 1.00) it stands for.

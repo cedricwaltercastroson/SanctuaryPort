@@ -1,6 +1,6 @@
 # Source publication checklist
 
-The source and launcher milestone is v0.8.70; native game runtime restores full vertex-binding synchronization (geometry stability candidate). This is a source release, not a standalone installer.
+The source and launcher milestone is v0.8.79; native game runtime restores full vertex-binding synchronization (geometry stability candidate). This is a source release, not a standalone installer.
 
 Before staging, verify the intended remote and branch and fetch the remote.
 Review both `git diff` and `git diff --cached`; inspect untracked files with

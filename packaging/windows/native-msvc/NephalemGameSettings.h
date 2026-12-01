@@ -60,11 +60,16 @@ inline const std::vector<Option> options={
     {"mod_auto_pickup",L"Automatic item pickup",6,"0",toggle},
     {"mod_cube_materials",L"Kanai's Cube keeps materials",6,"0",toggle},
     {"mod_unlock_difficulties",L"Unlock all difficulties",6,"0",toggle},
+    {"mod_god_mode",L"God Mode (experimental)",6,"0",toggle},
+    {"mod_unlimited_resources",L"Unlimited Resources (experimental)",6,"0",toggle},
+    {"mod_free_kadala",L"Free Kadala Gambling (experimental)",6,"0",toggle},
     {"xp_multiplier",L"Experience multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"gold_multiplier",L"Gold multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"damage_multiplier",L"Damage multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"legendary_multiplier",L"Legendary drop chance (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
     {"set_multiplier",L"Set item weight (balanced pool A)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"ancient_multiplier",L"Ancient multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
+    {"primal_multiplier",L"Primal Ancient multiplier (experimental)",6,"1",{{"1",L"Off (1x)"},{"2",L"2x"},{"3",L"3x"},{"5",L"5x"},{"10",L"10x"},{"25",L"25x"},{"50",L"50x"},{"100",L"100x"},{"250",L"250x"},{"500",L"500x"},{"1000",L"1000x"}}},
 };
 using Values=std::map<std::string,std::string>;
 inline std::string trim(std::string_view s) {

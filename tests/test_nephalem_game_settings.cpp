@@ -13,7 +13,7 @@ int main() {
         assert(o.page>=3 && o.page<=6);
         for(const auto& c:o.choices) assert(valid(o,c.first));
     }
-    assert(keys.size()==44);
+    assert(keys.size()==49);
     for(const char* key:{"render_resolution","restart_unconfirmed","menu_tab","match_display","fps_limit","engine_fps","deferred_readback","stale_readback","vsync"}) assert(!keys.count(key));
     const std::string bom="\xEF\xBB\xBF" " show_fps = 1\r\n; overlay_fps=0\r\n";
     assert(parse(bom).at("show_fps")=="1" && !parse(bom).count("overlay_fps"));
@@ -30,7 +30,7 @@ int main() {
             assert(displayValue(o,{{o.key,"1"}})=="1");
             assert(displayValue(o,{{o.key,"2"}})=="0");
         }
-        if(std::string(o.key)=="xp_multiplier" || std::string(o.key)=="gold_multiplier" || std::string(o.key)=="damage_multiplier" || std::string(o.key)=="legendary_multiplier" || std::string(o.key)=="set_multiplier") {
+        if(std::string(o.key)=="xp_multiplier" || std::string(o.key)=="gold_multiplier" || std::string(o.key)=="damage_multiplier" || std::string(o.key)=="legendary_multiplier" || std::string(o.key)=="set_multiplier" || std::string(o.key)=="ancient_multiplier" || std::string(o.key)=="primal_multiplier") {
             assert(o.page==6 && displayValue(o,{})=="1");
             for(const char* x:{"1","2","3","5","10","25","50","100","250","500","1000"}) assert(valid(o,x));
             assert(o.choices.size()==11 && displayValue(o,{{o.key,"1000"}})=="1000" && !valid(o,"1001"));

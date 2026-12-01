@@ -17,7 +17,10 @@ relicense any third-party component.
   copyright notices; retain them in full.
 - `amd_fidelityfx_upscaler_vk.dll` is separately obtained from AMD and installed
   locally by `Install-Fsr316.py`. Do not include the DLL or full SDK archive in
-  this source release. Review AMD's binary terms before any binary distribution.
+  the source release. The binary packager includes the exact pinned DLL when
+  locally present, with the notice in `docs/licenses/AMD-FidelityFX-2.4.0.txt`;
+  the SDK v2.4.0 license explicitly lists this file under its permissive terms.
+  This does not clear other SDK components or other project dependencies.
 
 Other dependencies retain their original licences, including shadPS4, Dear ImGui,
 LibAtrac9, fonts and the native dependency SDKs. See the licence files in their

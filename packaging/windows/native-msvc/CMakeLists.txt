@@ -421,6 +421,19 @@ if(SANC_NATIVE_GAME)
     # dependencies are resolved from the explicit native prefix by the PE scan.
     get_filename_component(sanc_linker_dir "${CMAKE_LINKER}" DIRECTORY)
     find_program(SANC_DUMPBIN NAMES dumpbin.exe HINTS "${sanc_linker_dir}" NO_DEFAULT_PATH REQUIRED)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # App-local MSVC CRT from the installed x64 redistributable component.
+    # Do not copy Windows system DLLs or unrelated software runtime DLLs.
+    file(GLOB portable_crt_roots LIST_DIRECTORIES TRUE
+        "${CMAKE_VS_INSTALLATION_PATH}/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT")
+    list(SORT portable_crt_roots COMPARE NATURAL ORDER DESCENDING)
+    set(portable_crt "")
+    if(portable_crt_roots)
+        list(GET portable_crt_roots 0 portable_crt_root)
+        file(GLOB portable_crt "${portable_crt_root}/msvcp140*.dll"
+            "${portable_crt_root}/vcruntime140*.dll" "${portable_crt_root}/concrt140.dll"
+            "${portable_crt_root}/vccorlib140.dll")
+    endif()
     configure_file("${CMAKE_CURRENT_LIST_DIR}/NephalemPython.h.in"
         "${CMAKE_CURRENT_BINARY_DIR}/NephalemPython.h" @ONLY)
     add_executable(nephalem-launcher WIN32 "${CMAKE_CURRENT_LIST_DIR}/NephalemLauncher.cpp"
@@ -445,6 +458,8 @@ if(SANC_NATIVE_GAME)
             "-DPUBLISH=${ROOT}/x64/$<CONFIG>"
             "-DPLAY=$<TARGET_FILE:nephalem-launcher>"
             "-DNEPHALEM_ROOT=${ROOT}"
+            "-DPORTABLE_PYTHON=${Python3_EXECUTABLE}"
+            "-DPORTABLE_CRT=${portable_crt}"
             "-DRUNTIME_MARKER=${nephalem_runtime_marker}"
             "-DIMPORTER=${ROOT}/out/native-pkg/cargo/x86_64-pc-windows-msvc/release/sanctuary-native-pkg.exe"
             -P "${CMAKE_CURRENT_LIST_DIR}/Stage-NativeRuntime.cmake"

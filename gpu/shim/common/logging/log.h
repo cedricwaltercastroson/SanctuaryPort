@@ -1,5 +1,5 @@
 // sanctuary: replaces shadPS4's spdlog-based logger with a small fmt sink.
-// Level from SANCTUARY_GPU_LOG (trace|debug|info|warning|error; default warning).
+// Level from SANCTUARY_GPU_LOG (trace|debug|info|warning|error|critical|off; default warning).
 #pragma once
 #include <algorithm>
 #include <array>

@@ -5,7 +5,10 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from NativePkgFolder import import_folder
+# The embeddable Python distribution uses an isolated module search path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from NativePkgFolder import import_folder, completed_import, imported_dlc, legacy_candidates, adopt_legacy, read_manifest, cache_layout
+from PortableData import user_data
 
 ROOT = Path(__file__).resolve().parents[3]
 TITLE = 'CUSA00242'
@@ -19,10 +22,31 @@ def has_game(folder):
                                 any(p.is_file() and p.suffix.lower() == '.pkg' for p in folder.iterdir()))
 
 
-def detect_game(probe, root):
-    for folder in (probe.parent / TITLE, probe.parent, root / TITLE, root.parent / TITLE):
+def legacy_roots(probe, root):
+    local = probe.parent
+    return list(dict.fromkeys(p.resolve() for p in (root / 'out/native-pkg/imports',
+                local / 'out/native-pkg/imports') if p.is_dir()))
+
+
+def detect_game(probe, root, validate=None):
+    local = probe.parent
+    for folder in (local / 'Game' / TITLE, local / 'Game', local / TITLE, local):
         if has_game(folder):
             return folder
+    imported = completed_import(local / 'Game/Imports')
+    if imported is not None:
+        return imported
+    if validate is not None:
+        old = [target for cache in legacy_roots(probe, root) for target in legacy_candidates(cache, validate)]
+        if len(old) > 1:
+            raise ValueError('Multiple legacy imports found; Browse to the intended CUSA00242 folder.')
+        if old:
+            return old[0] / TITLE
+    # Compatibility with the developer's existing repository layout only.
+    if root not in (local, local / 'Support'):
+        for folder in (root / TITLE, root.parent / TITLE):
+            if has_game(folder):
+                return folder
     return None
 
 
@@ -52,14 +76,18 @@ def check_dump(base, update, read_sfo):
     return base, update
 
 
-def launch_environment(base, update, probe, root, inherited):
+def launch_environment(base, update, probe, root, inherited, *, log_mode=False):
     # Do not inherit an earlier launch's derived graphics/mount/profile overrides.
     env = {k: v for k, v in inherited.items() if not k.upper().startswith('SANCTUARY_')}
-    env.update(SANCTUARY_NATIVE_MSVC='1', SANCTUARY_PROBE=str(probe),
-               SANCTUARY_GAME_DIR=str(base), SANCTUARY_DATA_DIR=str(root),
-               SANCTUARY_CONFIG=str(root / 'sanctuary.ini'),
-               SANCTUARY_USER_DIR=str(root / 'out/msvc-game/test-user'),
-               SANCTUARY_MODS_ENABLED='0')
+    local = probe.parent.resolve()
+    env.update(SANCTUARY_PORTABLE='1', SANCTUARY_OUT_DIR=str(local / 'Cache'),
+               SANCTUARY_PATCHES_DIR=str(root / 'patches'), SANCTUARY_NATIVE_MSVC='1', SANCTUARY_PROBE=str(probe),
+               SANCTUARY_GAME_DIR=str(base), SANCTUARY_DATA_DIR=str(local),
+               SANCTUARY_CONFIG=str(local / 'sanctuary.ini'),
+               SANCTUARY_USER_DIR=str(local / 'UserData'),
+               SANCTUARY_GPU_USER_DIR=str(local / 'Cache/gpu'),
+               SANCTUARY_MODS_ENABLED='0', SANCTUARY_LOG_MODE='1' if log_mode else '0',
+               SANCTUARY_GPU_LOG='warning' if log_mode else 'off')
     if update:
         env.update(SANCTUARY_PATCH_DIR=str(update), SANCTUARY_UPDATE_VIEW='1')
     return env
@@ -87,6 +115,7 @@ def main():
     parser.add_argument('--probe', type=Path, required=True)
     parser.add_argument('--check', action='store_true', help='Inspect package metadata or validate extracted layout without launching')
     parser.add_argument('--noninteractive', action='store_true')
+    parser.add_argument('--log-mode', action='store_true', help='Enable persistent display and GPU diagnostics')
     parser.add_argument('--keyboard-preset', action='store_true')
     parser.add_argument('--key-map')
     parser.add_argument('--disable-controller', action='store_true')
@@ -97,35 +126,55 @@ def main():
         sys.path.insert(0, str(ROOT / 'scripts'))
         from prepare import load_sfo
         probe = args.probe.resolve(strict=True)
-        default = detect_game(probe, ROOT) if not args.game else None
+        def validate(base, update):
+            check_dump(base, update, load_sfo)
+            from prepare import parse_self, read_self
+            for image in (base / 'eboot.bin', update / 'eboot.bin'):
+                parse_self(read_self(image))
+        default = detect_game(probe, ROOT, validate) if not args.game else None
         raw = args.game.strip().strip('"') if args.game else (str(default) if default else None)
         if not raw and not args.noninteractive:
             raw = input('Diablo III package or extracted folder: ').strip().strip('"')
         if not raw:
             raise ValueError('No game found: put CUSA00242 beside Launcher.exe, or specify its path.')
-        folder = Path(raw).resolve(strict=True)
+        folder = Path(raw)
+        if not folder.is_absolute():
+            folder = probe.parent / folder
+        folder = folder.resolve(strict=True)
         if not probe.is_file() or not (probe.parent / 'SDL3.dll').is_file():
             raise ValueError('Build the complete Release solution to stage native DLLs first')
         dlc = None
-        if folder.is_dir() and any(p.suffix.lower() == '.pkg' for p in folder.iterdir()):
+        if folder.name == TITLE and folder.parent.parent in legacy_roots(probe, ROOT):
+            if args.update:
+                raise ValueError('Legacy imports already specify their update folder')
+            manifest = read_manifest(folder.parent, 1)
+            base, update, dlc = cache_layout(folder.parent, manifest['packages'], validate)
+            if not args.check:
+                base, update, dlc = adopt_legacy(folder.parent, probe.parent / 'Game/Imports', validate)
+        elif folder.is_dir() and any(p.suffix.lower() == '.pkg' for p in folder.iterdir()):
             if args.update or (folder / 'eboot.bin').exists():
                 raise ValueError('Keep packages and extracted files separate; no --update for a PKG folder')
-            def validate(base, update):
-                check_dump(base, update, load_sfo)
-                from prepare import parse_self, read_self
-                for image in (base / 'eboot.bin', update / 'eboot.bin'):
-                    parse_self(read_self(image))
             helper = probe.parent / 'NephalemImporter.exe'
-            result = import_folder(folder, ROOT, validate, args.check, helper=helper if helper.is_file() else None)
+            result = import_folder(folder, ROOT, validate, args.check, helper=helper if helper.is_file() else None,
+                                   cache=probe.parent / 'Game/Imports', legacy_cache=ROOT / 'out/native-pkg/imports')
             if args.check:
                 return 0
             base, update, dlc = result
         else:
-            base, update = check_dump(folder, args.update, load_sfo)
+            update_hint = args.update
+            sibling = folder.parent / (TITLE + '-UPDATE')
+            if update_hint is None and sibling.is_dir() and load_sfo(folder / 'sce_sys/param.sfo').get('APP_VER') != VERSION:
+                update_hint = sibling
+            base, update = check_dump(folder, update_hint, load_sfo)
+            from prepare import parse_self, read_self
+            parse_self(read_self((update or base) / 'eboot.bin'))
+            dlc = imported_dlc(base, probe.parent / 'Game/Imports', validate)
         print(f'Dump layout: {TITLE} PS4 {VERSION} ({update or base})', flush=True)
         if args.check:
             return 0
-        env = launch_environment(base, update, probe, ROOT, os.environ)
+        env = launch_environment(base, update, probe, ROOT, os.environ, log_mode=args.log_mode)
+        env['SANCTUARY_USER_DIR'] = str(user_data(probe.parent, ROOT))
+        print('Game files validated; preparing or reusing local runtime cache.', flush=True)
         apply_input_options(env, args)
         if args.display_size:
             env['SANCTUARY_NEPHALEM_DISPLAY_SIZE'] = args.display_size
@@ -133,8 +182,8 @@ def main():
         if dlc is not None:
             # Only the selected imported title's DLC, not unrelated home-folder add-ons.
             env['SANCTUARY_ADDCONT_DIR'] = str(dlc)
-        print(f'Test saves: {env["SANCTUARY_USER_DIR"]}', flush=True)
-        return subprocess.call([sys.executable, '-u', str(ROOT / 'run.py')], cwd=ROOT, env=env,
+        print(f'Local saves: {env["SANCTUARY_USER_DIR"]}', flush=True)
+        return subprocess.call([sys.executable, '-X', 'utf8', '-u', str(ROOT / 'run.py')], cwd=ROOT, env=env,
                                stdout=sys.stdout, stderr=sys.stderr,
                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) if args.noninteractive else 0)
     except (OSError, ValueError, EOFError, subprocess.CalledProcessError) as error:

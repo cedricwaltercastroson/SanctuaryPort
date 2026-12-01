@@ -82,8 +82,9 @@ def primary_display_size():
 
 def display_matching_log(path, message, *, reset=False):
     text = f'Display matching: {message}'
-    with Path(path).open('w' if reset else 'a', encoding='utf-8') as log:
-        log.write(text + '\n')
+    if path is not None:
+        with Path(path).open('w' if reset else 'a', encoding='utf-8') as log:
+            log.write(text + '\n')
     print(text, flush=True)
 
 
@@ -92,7 +93,7 @@ def verify_automatic_resolution(path, resolution, applied, skipped):
     if resolution != 'native' and requested not in applied:
         reason = skipped.get('Resolution Patch', 'not applied')
         display_matching_log(path, f'FAILED: {requested} ({reason})')
-        fail(f'Display matching: {requested} was not applied. See {path}')
+        fail(f'Display matching: {requested} was not applied.' + (f' See {path}' if path is not None else ' Enable Log Mode for details.'))
     display_matching_log(path, f'{requested} selected (guest patch check passed)')
 
 
@@ -146,7 +147,7 @@ def isa_rewrite_wanted(missing, env):
 
 def run_script(name, *args, capture=False, check=True):
     # Inside the packaged launcher executable (PyInstaller) the executable runs scripts itself.
-    script = ['--script'] if getattr(sys, 'frozen', False) else []
+    script = ['--script'] if getattr(sys, 'frozen', False) else ['-X', 'utf8']
     command = [sys.executable, *script, str(PORT / 'scripts' / name), *map(str, args)]
     env = {**os.environ, 'PYTHONIOENCODING': 'utf-8'}
     if capture:
@@ -299,7 +300,7 @@ def main():
     env = os.environ
     caller_env = set(os.environ)  # what the caller set, before sanctuary.ini and profiles add theirs
     data = Path(env.get('SANCTUARY_DATA_DIR', PORT))
-    out = data / 'out'
+    out = Path(env.get('SANCTUARY_OUT_DIR', data / 'out'))
     out.mkdir(parents=True, exist_ok=True)
     # The settings file was gow3.ini before SanctuaryPort named everything after itself: kept.
     if not (data / 'sanctuary.ini').exists() and (data / 'gow3.ini').is_file():
@@ -330,7 +331,7 @@ def main():
     # Every native start resolves the display independently of the editable INI.
     native_display = WINDOWS and env.get('SANCTUARY_NATIVE_MSVC') == '1'
     display_size = None
-    display_log = out / 'display_matching.log'
+    display_log = None if env.get('SANCTUARY_LOG_MODE') == '0' else out / 'display_matching.log'
     state_path = out / 'graphics_state.json'
     if native_display:
         measured = primary_display_size()
@@ -347,7 +348,7 @@ def main():
     except ValueError as error:
         if native_display:
             display_matching_log(display_log, f'FAILED: {error}; refusing unmatched startup')
-            fail(f'Display matching: {error}. See {display_log}')
+            fail(f'Display matching: {error}.' + (f' See {display_log}' if display_log is not None else ' Enable Log Mode for details.'))
         raise
     if native_display:
         # The cached value is a measured desktop, not the INI's render_resolution.
@@ -426,8 +427,6 @@ def main():
         game = run_mods(game)
         mod_view = game if game.resolve() != original_game else None
     try:
-        run_script('prepare.py', game, '--out', out)
-        run_script('link_libc.py', game, '--out', out)
         import game_profiles
         profile = game_profiles.profile(game)
         if profile['name']:
@@ -436,9 +435,22 @@ def main():
             # The profile overrides sanctuary.ini's graphics options; the caller's environment wins.
             if name not in caller_env:
                 env[name] = value
-        run_script('link_modules.py', game, '--out', out, '--modules', *profile['modules'])
-        if WINDOWS:  # function starts for the loader's red-zone protection (src/redzone.cpp)
-            run_script('function_starts.py', game, '--out', out, '--modules', *profile['modules'])
+        def prepare_image():
+            run_script('prepare.py', game, '--out', out)
+            run_script('link_libc.py', game, '--out', out)
+            run_script('link_modules.py', game, '--out', out, '--modules', *profile['modules'])
+            if WINDOWS:  # function starts for the loader's red-zone protection
+                run_script('function_starts.py', game, '--out', out, '--modules', *profile['modules'])
+        if env.get('SANCTUARY_PORTABLE') == '1':
+            from preparation_cache import identity, prepare_cached
+            key = identity(game, PORT / 'scripts', profile['modules'], WINDOWS)
+            reused = prepare_cached(out, key, prepare_image)
+            if identity(game, PORT / 'scripts', profile['modules'], WINDOWS) != key:
+                (out / 'prepared.json').unlink(missing_ok=True)
+                fail('Game inputs changed during preparation; retry.')
+            print('Prepared runtime image: ' + ('verified cache reused' if reused else 'generated and verified'), flush=True)
+        else:
+            prepare_image()
         # A failed rewrite prints its reason and the game starts without the table.
         isa_args = []
         if isa_rewrite_wanted(missing, env):
@@ -457,10 +469,10 @@ def main():
         # Windows older launchers resolved it against their own folder, GitHub #13): add-ons
         # installed there were checked in the launcher but never reached the game.
         addcont_roots = []
-        for root in (Path(base_game).resolve().parent / 'addcont',
-                     Path.home() / 'Games' / 'PS4' / 'addcont',
-                     PORT / 'Games' / 'PS4' / 'addcont',
-                     Path.cwd() / 'Games' / 'PS4' / 'addcont'):
+        candidates = (Path(base_game).resolve().parent / 'addcont', data / 'Game/addcont', data / 'addcont')
+        if env.get('SANCTUARY_PORTABLE') != '1':
+            candidates += (Path.home() / 'Games' / 'PS4' / 'addcont', PORT / 'Games' / 'PS4' / 'addcont', Path.cwd() / 'Games' / 'PS4' / 'addcont')
+        for root in candidates:
             if root.is_dir() and root.resolve() not in [r.resolve() for r in addcont_roots]:
                 addcont_roots.append(root)
         titles = [title] if title else []
@@ -697,6 +709,8 @@ def main():
         user_dir = Path(env.get('SANCTUARY_USER_DIR', data / 'user')).resolve()
         user_dir.mkdir(parents=True, exist_ok=True)
         env.setdefault('SANCTUARY_GPU_USER_DIR', str(user_dir))
+        if env.get('SANCTUARY_PORTABLE') == '1':
+            Path(env['SANCTUARY_GPU_USER_DIR']).mkdir(parents=True, exist_ok=True)
         from save_backup import backup
         try:
             if made := backup(user_dir):
@@ -720,7 +734,8 @@ def main():
                    '--user', str(user_dir),
                    '--timeout', env.get('SANCTUARY_TIMEOUT', '0'), *isa_args, *args]
         # No stdin: an inherited pipe (shells such as Git Bash) cost the game its console output.
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, creationflags=no_console())
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, creationflags=no_console(),
+                                   cwd=data if env.get('SANCTUARY_PORTABLE') == '1' else None)
         presence = None
         try:
             try:

@@ -9,7 +9,7 @@ int main() {
         std::istringstream in(serialize(s)); auto parsed=parse(in);
         assert(keymap(parsed)==map && parsed.mode==i);
     }
-    auto s=defaults(); assert(s.mode==1); assert(keymap(s).find("move_up=W")!=std::string::npos);
+    auto s=defaults(); assert(s.mode==1 && !s.logMode); assert(keymap(s).find("move_up=W")!=std::string::npos);
     assert(keymap(s).find("cross=Mouse Left|Space")!=std::string::npos);
     assert(keymap(defaults(3)).find("cross=None")!=std::string::npos);
     for(int mode : {0,2}) {
@@ -35,11 +35,11 @@ int main() {
     s=defaults(); s.map[8]="None"; assert(!rejected(s));
     s.map[8]="Not A Key"; assert(rejected(s));
     s=defaults(3); s.controller=false; assert(rejected(s));
-    s=defaults(); s.visibility=1; s.restore=false; s.errors=false;
+    s=defaults(); s.visibility=1; s.restore=false; s.errors=false; s.logMode=true;
     std::istringstream in(serialize(s)); auto r=parse(in);
-    assert(r.visibility==1&&!r.restore&&!r.errors);
+    assert(r.visibility==1&&!r.restore&&!r.errors&&r.logMode);
     std::istringstream legacy("[General]\nvisibility=1\nmatch_display=0\n");
-    auto migrated=parse(legacy); assert(migrated.visibility==1);
+    auto migrated=parse(legacy); assert(migrated.visibility==1 && !migrated.logMode);
     assert(serialize(migrated).find("match_display=")==std::string::npos);
     assert(endAction(defaults(),false,true)==EndAction::Restore);
     assert(endAction(r,false,true)==EndAction::Keep);

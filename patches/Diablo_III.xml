@@ -1255,4 +1255,279 @@
         <Cave Name="set_pool_a_scale" Size="64"/>
         <Target Name="set_pool_a_return" Address="0x00dd1e23" Pattern="85 db 7e 1e 44 8b 75 10 44 8b 60 2c 48 8d 7d c8 e8 94 1c dd ff 45 31 ff 45 39 f4 7f 0e" At="12"/>
     </Metadata>
+    <!-- Offline God Mode health lock: intercept both actor float-attribute writes to
+         Hitpoints_Cur (0x73) and the dedicated absolute-health setter. Resolve the
+         native ActorGetPlayerIndex (0..3); use Hitpoints_Max_Total (0x7c).
+         Ignore dead/uninitialized actors, invalid maxima, and all other attributes.
+         Replay both displaced prologues. No background health polling. -->
+    <Metadata Title="Diablo III" Name="Cheat: God Mode" Note="Experimental: player-only dynamic maximum HP lock at native health writers; CUSA00242 01.47 offline." Author="NEPHALEM" PatchVer="1.2" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="god_combat_guard" Value="81fe73f0ffff750d4883ec08e8270000004883c408554889e54157e9{rel:god_attr_resume:0}4883ec08e80f0000004883c408554889e54157e9{rel:god_health_resume:0}8b875001000085c07e4e3d0000807f73475756524883ec10c5fa1104248b3fe8{rel:god_player_index:0}83f8037723488b7c2420be7cf0ffffe8{rel:god_max_getter:0}c5f97ec085c07e0c3d0000807f7305c5fa110424c5fa1004244883c4105a5e5fc3"/>
+            <Line Type="bytes" Address="0x008e8990" Pattern="55 48 89 e5 41 57 41 56 53 50 49 89 fe c5 fa 11 45 e0 89 f3 49 8b be 68 01 00 00 e8 c0 40 28 00 c5 fa 11 45 e4 49 8b be 68 01 00 00 c5 fa 10 45 e0 89 de e8 08 39 28 00" At="0" Value="e9{rel:god_combat_guard:0}90"/>
+            <Line Type="bytes" Address="0x008f4730" Pattern="55 48 89 e5 41 57 41 56 53 50 41 89 f6 49 89 ff 85 d2 74 21 be 8a f0 ff ff 4c 89 ff c5 fa 11 45 e4 e8 da 41 ff ff c5 fa 10 45 e4 31 db 85 c0 0f 85 bd 00 00 00" At="0" Value="e9{rel:god_health_entry:0}90"/>
+        </PatchList>
+        <Cave Name="god_combat_guard" Size="160"/>
+        <Target Name="god_health_entry" Cave="god_combat_guard" At="32"/>
+        <Target Name="god_attr_resume" Address="0x008e8996" Pattern="55 48 89 e5 41 57 41 56 53 50 49 89 fe c5 fa 11 45 e0 89 f3 49 8b be 68 01 00 00 e8 c0 40 28 00 c5 fa 11 45 e4 49 8b be 68 01 00 00 c5 fa 10 45 e0 89 de e8 08 39 28 00" At="6"/>
+        <Target Name="god_health_resume" Address="0x008f4736" Pattern="55 48 89 e5 41 57 41 56 53 50 41 89 f6 49 89 ff 85 d2 74 21 be 8a f0 ff ff 4c 89 ff c5 fa 11 45 e4 e8 da 41 ff ff c5 fa 10 45 e4 31 db 85 c0 0f 85 bd 00 00 00" At="6"/>
+        <Target Name="god_player_index" Address="0x00e8b4f0" Pattern="55 48 89 e5 41 56 53 89 fb 41 be ff ff ff ff 83 fb ff 0f 84 81 00 00 00 48 8d 05 11 ca a6 00 48 8b 38 e8 69 a5 58 ff 48 8b 00 48 8b 00 48 8b 80 98 01 00 00 48 85 c0 74 60 48 8b 00 0f b7 d3 3b 90 00 01 00 00 73 52 8a 88 68 01 00 00 48 8b 80 20 01 00 00 89 d6 bf 01 00 00 00 d3 ee d3 e7 48 63 ce 81 c7 ff ff 00 00 48 8b 04 c8 21 d7 48 69 cf 60 03 00 00 39 1c 08 75 1f 48 01 c8 74 1a 89 df e8 1a 5c b2 ff 85 c0 74 0f 89 df e8 8f 5c b2 ff 48 85 c0 74 03 44 8b 30 44 89 f0 5b 41 5e 5d" At="0"/>
+        <Target Name="god_max_getter" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90 55 48 89 e5 53 50 48 89 fb 89 f7 89 b3 b8 00 00" At="0"/>
+        <Target Name="god_index_membership" Address="0x009b1190" Pattern="55 48 89 e5 53 50 89 fb 31 c0 83 fb ff 74 59 48 8d 05 7a 6d f4 00 48 8b 38 e8 d2 48 a6 ff 48 8b 00 48 8b 00 48 8b 80 40 01 00 00 39 58 64 75 06 48 83 c0 60 eb 32 39 98 4c ec 00 00 75 08 48 05 48 ec 00 00 eb 22 39 98 34 d8 01 00 75 08 48 05 30 d8 01 00 eb 12 39 98 1c c4 02 00 75 08 48 05 18 c4 02 00 eb 02 31 c0 48 85 c0 0f 95 c0 0f b6 c0 48 83 c4 08 5b 5d c3" At="0"/>
+        <Target Name="god_index_slot" Address="0x009b1210" Pattern="55 48 89 e5 53 50 89 fb 31 c0 83 fb ff 74 59 48 8d 05 fa 6c f4 00 48 8b 38 e8 52 48 a6 ff 48 8b 00 48 8b 00 48 8b 80 40 01 00 00 39 58 64 75 06 48 83 c0 60 eb 32 39 98 4c ec 00 00 75 08 48 05 48 ec 00 00 eb 22 39 98 34 d8 01 00 75 08 48 05 30 d8 01 00 eb 12 39 98 1c c4 02 00 75 08 48 05 18 c4 02 00 eb 02 31 c0 48 83 c4 08 5b 5d c3" At="0"/>
+    </Metadata>
+    <!-- Offline resource lock: replace only the dedicated current-resource write.
+         The native routine has already resolved the pool and calculated spending events.
+         Preserve original values for nonplayers, other attributes and invalid maxima. -->
+    <Metadata Title="Diablo III" Name="Cheat: Unlimited Resources" Note="Experimental: player-only dynamic indexed resource lock; CUSA00242 01.47 offline." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="resource_lock" Value="4181ff96000000756383fb08775e8b875001000085c07e543d0000807f734d5756524883ec10c5fa1104248b3fe8{rel:resource_player_index:0}83f803772989dec1e60c81ce99000000488b7c2420e8{rel:resource_max_getter:0}c5f97ec085c07e0c3d0000807f7305c5fa110424c5fa1004244883c4105a5e5fe9{rel:resource_setter:0}"/>
+            <Line Type="bytes" Address="0x008f4d01" Pattern="44 89 ff 89 de e8 3d 28 27 00 c5 fa 10 85 74 ff ff ff 4c 89 f7 89 c6 e8 8b 3c ff ff c5 fa 10 85 70 ff ff ff c5 f0 57 c9 c5 f8 2e c1" At="24" Value="{rel:resource_lock:0}"/>
+        </PatchList>
+        <Cave Name="resource_lock" Size="128"/>
+        <Target Name="resource_player_index" Address="0x00e8b4f0" Pattern="55 48 89 e5 41 56 53 89 fb 41 be ff ff ff ff 83 fb ff 0f 84 81 00 00 00 48 8d 05 11 ca a6 00 48 8b 38 e8 69 a5 58 ff 48 8b 00 48 8b 00 48 8b 80 98 01 00 00 48 85 c0 74 60 48 8b 00 0f b7 d3 3b 90 00 01 00 00 73 52 8a 88 68 01 00 00 48 8b 80 20 01 00 00 89 d6 bf 01 00 00 00 d3 ee d3 e7 48 63 ce 81 c7 ff ff 00 00 48 8b 04 c8 21 d7 48 69 cf 60 03 00 00 39 1c 08 75 1f 48 01 c8 74 1a 89 df e8 1a 5c b2 ff 85 c0 74 0f 89 df e8 8f 5c b2 ff 48 85" At="0"/>
+        <Target Name="resource_max_getter" Address="0x008e8940" Pattern="48 8b bf 68 01 00 00 e9 24 41 28 00 90 90 90 90" At="0"/>
+        <Target Name="resource_setter" Address="0x008e8990" Pattern="55 48 89 e5 41 57 41 56 53 50 49 89 fe c5 fa 11 45 e0 89 f3 49 8b be 68 01 00 00 e8 c0 40 28 00 c5 fa" At="0"/>
+    </Metadata>
+    <!-- Currency 1 item pricing: native branch reads the Blood Shard cost.
+         Set the result to zero, preserving the common cleanup and return paths.
+         This affects currency-1 item quotes, not gold or other currency branches. -->
+    <Metadata Title="Diablo III" Name="Cheat: Free Kadala Gambling" Note="Experimental: zero Blood Shard item price in native currency-1 branch; CUSA00242 01.47 offline." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Address="0x009830d5" Pattern="41 83 ff 02 0f 84 50 01 00 00 41 83 ff 01 0f 85 db 07 00 00 8b 58 50 e9 44 01 00 00" At="20" Value="31db90"/>
+        </PatchList>
+        <Target Name="kadala_price_ui" Address="0x0085b5f5" Pattern="be 01 00 00 00 ba 01 00 00 00 45 31 c0 45 31 c9 4c 89 e7 48 89 d9 89 85 44 ff ff ff e8 fa 79 12 00 48 8d 5d a0 ba 01 00 00 00 48 89 c6 48 89 df" At="0"/>
+        <Target Name="kadala_affordability" Address="0x00915846" Pattern="45 31 c9 4c 89 ff 89 c6 89 da 4c 89 e1 45 89 e8 e8 b5 d7 06 00 48 8b 7d d0 48 89 c6 89 da e8 d7 48 fe ff" At="0"/>
+        <Target Name="kadala_purchase_price" Address="0x00915a6f" Pattern="41 b8 01 00 00 00 45 31 c9 4c 89 f7 44 89 e6 44 89 fa 48 89 d9 e8 87 d5 06 00 48 8b bd 70 ff ff ff 49 89 c4 b9 07 00 00 00 45 31 c0 44 89 fa 4c 89 e6 48 f7 de e8 b7 44 fe ff 85 c0" At="0"/>
+    </Metadata>
+    <!-- Scale positive native quality thresholds without altering item eligibility, rank flags or RNG. -->
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 2x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}000000400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 3x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}000040400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 5x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}0000a0400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 10x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}000020410000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 25x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}0000c8410000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 50x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}000048420000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 100x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}0000c8420000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 250x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}00007a430000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 500x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}0000fa430000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Ancient multiplier 1000x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="ancient_scale" Value="c5fa1045dcc5f82e05{rel:ancient_scale_zero:0}7610c5fa5905{rel:ancient_scale_factor:0}c5fa5d05{rel:ancient_scale_one:0}e9{rel:ancient_scale_return:0}00007a440000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc086" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="0" Value="e9{rel:ancient_scale:0}"/>
+        </PatchList>
+        <Cave Name="ancient_scale" Size="48"/>
+        <Target Name="ancient_scale_factor" Cave="ancient_scale" At="36"/>
+        <Target Name="ancient_scale_one" Cave="ancient_scale" At="40"/>
+        <Target Name="ancient_scale_zero" Cave="ancient_scale" At="44"/>
+        <Target Name="ancient_scale_return" Address="0x00dcc08b" Pattern="c5 fa 10 45 dc c5 f8 2e 45 d8 0f 82 16 01 00 00 83 bb d8 00 00 00 02 0f 84 09 01 00 00" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 2x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}000000400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 3x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}000040400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 5x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}0000a0400000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 10x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}000020410000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 25x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}0000c8410000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 50x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}000048420000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 100x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}0000c8420000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 250x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}00007a430000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 500x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}0000fa430000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
+    <Metadata Title="Diablo III" Name="Cheat: Primal Ancient multiplier 1000x" Note="Experimental: native eligible item quality roll; exact offline build; Primal roll remains conditional on Ancient; local progression threshold bypassed." Author="NEPHALEM" PatchVer="1.0" AppVer="01.47" AppElf="eboot.bin" isEnabled="false">
+        <PatchList>
+            <Line Type="bytes" Target="primal_scale" Value="c5fa104ddcc5f82e0d{rel:primal_scale_zero:0}7610c5f2590d{rel:primal_scale_factor:0}c5f25d0d{rel:primal_scale_one:0}e9{rel:primal_scale_return:0}00007a440000803f00000000"/>
+            <Line Type="bytes" Address="0x00dcc168" Pattern="be a7 f0 ff ff 4c 89 ff 49 89 c6 e8 d2 c7 b1 ff 49 8b 4e 10 3b 81 50 03 00 00 7c 42 c5 fa 10 81 48 03 00 00" At="26" Value="9090"/>
+            <Line Type="bytes" Address="0x00dcc186" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="0" Value="e9{rel:primal_scale:0}"/>
+        </PatchList>
+        <Cave Name="primal_scale" Size="48"/>
+        <Target Name="primal_scale_factor" Cave="primal_scale" At="36"/>
+        <Target Name="primal_scale_one" Cave="primal_scale" At="40"/>
+        <Target Name="primal_scale_zero" Cave="primal_scale" At="44"/>
+        <Target Name="primal_scale_return" Address="0x00dcc18b" Pattern="c5 fa 10 4d dc c5 f8 57 c0 c4 e1 fa 2a c0 c5 fa 59 05 a8 2e 6d 00 c5 f8 2e c8 72 0a c7" At="5"/>
+    </Metadata>
 </Patch>

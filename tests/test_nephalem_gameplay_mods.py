@@ -12,11 +12,11 @@ SFO = {'TITLE_ID': 'CUSA00242', 'APP_VER': '01.47'}
 
 
 class NativeGameplayModsTest(unittest.TestCase):
-    def test_all_sixteen_combinations_and_defaults(self):
+    def test_all_toggle_combinations_and_defaults(self):
         old = ['PC Camera Zoom', *MODS.values()]
         self.assertEqual(patches.native_gameplay_names(old, {}, SFO, None), ['PC Camera Zoom'])
         self.assertEqual(patches.native_gameplay_names(old, dict.fromkeys(MODS, 'true'), SFO, None), ['PC Camera Zoom'])
-        for bits in itertools.product(('0', '1'), repeat=4):
+        for bits in itertools.product(('0', '1'), repeat=len(MODS)):
             ini = dict(zip(MODS, bits))
             expected = ['PC Camera Zoom', *(name for key, name in MODS.items() if ini[key] == '1')]
             self.assertEqual(patches.native_gameplay_names(old, ini, SFO, '0'), expected)
@@ -33,8 +33,9 @@ class NativeGameplayModsTest(unittest.TestCase):
         self.assertEqual(patches.native_gameplay_names([], {}, {}, '1'), [])
 
     def test_original_signature_definitions_and_synthetic_compilation(self):
-        metas = {m.get('Name'): m for m in ET.parse(XML).getroot().iter('Metadata') if m.get('Name') in MODS.values()}
-        self.assertEqual(set(metas), set(MODS.values()))
+        legacy = set(MODS.values()) - {patches.GOD_MODE, patches.RESOURCE_MODE, patches.KADALA_MODE}
+        metas = {m.get('Name'): m for m in ET.parse(XML).getroot().iter('Metadata') if m.get('Name') in legacy}
+        self.assertEqual(set(metas), legacy)
         image = bytearray(4096)
         locations = {}
         cursor = 128
@@ -53,7 +54,7 @@ class NativeGameplayModsTest(unittest.TestCase):
         segments = [(0, len(image))]
         regions = {'code': (2048, 4096)}
         skipped = {}
-        writes = patches.compile_patches(XML, list(MODS.values()), '01.47', segments, bytes(image), skipped, regions)
+        writes = patches.compile_patches(XML, list(metas), '01.47', segments, bytes(image), skipped, regions)
         self.assertFalse(skipped)
         self.assertEqual(len(writes), 7)
         self.assertEqual(patches.compile_patches(XML, [], '01.47', segments, bytes(image)), [])

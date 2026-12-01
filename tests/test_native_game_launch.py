@@ -57,11 +57,22 @@ class LaunchTest(unittest.TestCase):
         env = launch.launch_environment(self.base, self.update, self.root / 'probe.exe', self.root,
                                        {'PATH': 'keep', 'SANCTUARY_USER_DIR': 'old', 'SANCTUARY_APP0_LOWER': 'old'})
         self.assertEqual(env['PATH'], 'keep')
-        self.assertEqual(env['SANCTUARY_USER_DIR'], str(self.root / 'out/msvc-game/test-user'))
+        self.assertEqual(env['SANCTUARY_USER_DIR'], str(self.root / 'UserData'))
         self.assertNotIn('SANCTUARY_APP0_LOWER', env)
         self.assertEqual(env['SANCTUARY_UPDATE_VIEW'], '1')
         self.assertEqual(env['SANCTUARY_NATIVE_MSVC'], '1')
         self.assertEqual(env['SANCTUARY_CONFIG'], str(self.root / 'sanctuary.ini'))
+
+    def test_log_mode_is_explicit_and_defaults_off(self):
+        args = (self.base, self.update, self.root / 'probe.exe', self.root,
+                {'SANCTUARY_LOG_MODE': '1', 'SANCTUARY_GPU_LOG': 'trace', 'SANCTUARY_FRAME_STATS': '1'})
+        off = launch.launch_environment(*args)
+        self.assertEqual(off['SANCTUARY_LOG_MODE'], '0')
+        self.assertEqual(off['SANCTUARY_GPU_LOG'], 'off')
+        self.assertNotIn('SANCTUARY_FRAME_STATS', off)
+        on = launch.launch_environment(*args, log_mode=True)
+        self.assertEqual(on['SANCTUARY_LOG_MODE'], '1')
+        self.assertEqual(on['SANCTUARY_GPU_LOG'], 'warning')
 
     def test_portable_detection_priority(self):
         probe = self.root / 'portable' / 'NephalemRuntime.exe'
@@ -77,6 +88,34 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(launch.detect_game(probe, self.root), probe.parent)
         (local / 'eboot.bin').touch()
         self.assertEqual(launch.detect_game(probe, self.root), local)
+
+    def test_source_free_legacy_detection(self):
+        import hashlib, json
+        probe = self.root / 'portable' / 'NephalemRuntime.exe'
+        probe.parent.mkdir()
+        old = self.root / 'out/native-pkg/imports'
+        rows = [dict(kind=k, label='BASEGAME00000000', content_id='UP0002-CUSA00242_00-BASEGAME00000000',
+                     size=123, path='old.pkg', mtime_ns=1) for k in ('base', 'update')]
+        raw = json.dumps({'schema': 1, 'importer': 'a'*64, 'packages': rows}, sort_keys=True)
+        target = old / hashlib.sha256(raw.encode()).hexdigest()[:24]
+        for name in ('CUSA00242', 'CUSA00242-UPDATE'):
+            folder = target / name
+            folder.mkdir(parents=True)
+            (folder / 'eboot.bin').write_bytes(b'fixture')
+        (target / 'complete.json').write_text(raw)
+        def validate(base, update):
+            if not all((folder / 'eboot.bin').is_file() for folder in (base, update)):
+                raise ValueError('missing executable')
+        self.assertEqual(launch.detect_game(probe, self.root, validate), target / 'CUSA00242')
+        self.assertFalse((probe.parent / 'Game').exists())  # detection is read-only
+        raw2 = raw.replace('a'*64, 'b'*64)
+        duplicate = old / hashlib.sha256(raw2.encode()).hexdigest()[:24]
+        shutil.copytree(target, duplicate)
+        (duplicate / 'complete.json').write_text(raw2)
+        with self.assertRaisesRegex(ValueError, 'Multiple legacy imports'):
+            launch.detect_game(probe, self.root, validate)
+        (duplicate / 'CUSA00242/eboot.bin').unlink()
+        self.assertEqual(launch.detect_game(probe, self.root, validate), target / 'CUSA00242')
 
     def test_keyboard_preset(self):
         bindings = dict(item.split('=') for item in launch.KEYBOARD_PRESET.split(','))
@@ -227,7 +266,7 @@ class LaunchTest(unittest.TestCase):
                       (NATIVE / 'Build-Native.ps1').read_text())
         source = (NATIVE / 'NephalemLauncher.cpp').read_text()
         for marker in ('navigation[page]', 'L"Home",L"Controls",L"Settings"',
-                       'L"NEPHALEM Launcher | v0.8.70"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
+                       'L"NEPHALEM Launcher | v0.8.79"', 'WM_DRAWITEM', 'bytes.find(NEPHALEM_RUNTIME_BUILD_MARKER)'):
             self.assertIn(marker, source)
 
     def test_launcher_reaper_theme_keeps_native_controls(self):

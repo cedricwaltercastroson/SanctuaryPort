@@ -6,6 +6,23 @@ cmake_minimum_required(VERSION 3.24)
 if(POLICY CMP0207)
     cmake_policy(SET CMP0207 NEW)
 endif()
+# Invalidate the previous release before any staging/validation can fail.
+# Clean Solution removes the same exact generated ZIP via Directory.Build.targets.
+# Do not touch older releases, the live game directory or dependency caches.
+if(CONFIG STREQUAL "Release" AND DEFINED NEPHALEM_ROOT AND NOT NEPHALEM_ROOT STREQUAL ""
+   AND DEFINED PORTABLE_PYTHON AND NOT PORTABLE_PYTHON STREQUAL "")
+    set(previous_release "${NEPHALEM_ROOT}/dist/NEPHALEM_v0.8.79_Windows_x64.zip")
+    if(EXISTS "${previous_release}" OR IS_SYMLINK "${previous_release}")
+        if(IS_DIRECTORY "${previous_release}" AND NOT IS_SYMLINK "${previous_release}")
+            message(FATAL_ERROR "Expected a generated ZIP, not a directory: ${previous_release}")
+        endif()
+        file(REMOVE "${previous_release}")
+        if(EXISTS "${previous_release}" OR IS_SYMLINK "${previous_release}")
+            message(FATAL_ERROR "Could not remove previous portable release: ${previous_release}")
+        endif()
+        message(STATUS "Removed previous portable release: ${previous_release}")
+    endif()
+endif()
 foreach(required PROBE ATRAC9 PREFIX DUMPBIN CONFIG)
     if(NOT DEFINED ${required} OR "${${required}}" STREQUAL "")
         message(FATAL_ERROR "Missing ${required} for native runtime staging")

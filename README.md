@@ -9,7 +9,7 @@
 
 **Diablo III: Reaper of Souls | Native Windows x64 | Vulkan**
 
-Source and launcher milestone **v0.8.70** (optional offline gameplay mods and experimental XP, gold, damage and loot multipliers; native game runtime restores full vertex-binding synchronization for geometry stability, pending gameplay validation). This is an independent, unofficial
+Source and launcher milestone **v0.8.79** (optional offline gameplay mods and experimental XP, gold, damage and loot multipliers; executable-local game readiness, saves and prepared-image caching; native game runtime retains v0.8.70 vertex synchronization). This is an independent, unofficial
 project derived from [SanctuaryPort](https://github.com/CaduGimenes/SanctuaryPort).
 The original x86-64 game code runs on the host processor, a native runtime
 implements PS4 system services, and the GPU core translates graphics commands
@@ -63,13 +63,14 @@ to off, takes effect on next launch, and requires CUSA00242 update 01.47 and off
 play (LAN mode is rejected). If a requested signature fails, launch stops with a
 reason in the log; disable that mod before retrying. Disabling a mod restores
 normal code on next launch, not progress already earned. Back up saves first.
-The independent XP, gold, damage, legendary chance and set weight multipliers offer 1x (off), 2x, 3x, 5x, 10x, 25x, 50x, 100x, 250x, 500x and 1000x.
+The independent XP, gold, damage, legendary chance, set weight, Ancient and Primal Ancient multipliers offer 1x (off), 2x, 3x, 5x, 10x, 25x, 50x, 100x, 250x, 500x and 1000x.
 They require the exact audited ELF SHA-256. XP retains its two outer award redirects.
 Gold scales positive currency-0 adjustments with reasons 1–4 only, before stock balance checks;
 other currencies, negative adjustments and other transaction reasons are not multiplied.
 Damage scales two existing player-indexed attribute reads after successful player lookup.
 Pickup/reward coverage, special damage, pets and high multiplier behaviour require gameplay validation.
 Legendary chance scales two audited positive probability rolls (clamped to 1.0); set weight scales eligible definitions in the audited pool A helper only. When both loot controls are enabled, set and other eligible weights use the ratio of the selected factors, normalized by the smaller factor (equal settings restore the stock relative weights, subject to the cap). Set-only behavior is unchanged. This is shared-pool balancing, not independent item generation; non-set entries need not be orange legendaries. All positive weights remain capped at 2,097,151 to protect the 1024-entry signed total. Other loot paths and actual drop rates remain unverified. Neither control guarantees an exact drop count multiplier.
+Ancient and Primal Ancient scale the positive native quality probabilities (capped at 1.0), before item rank and affix generation. Primal remains conditional on the Ancient roll, valid item and player context. When the Primal multiplier exceeds 1x, the native player progression threshold comparison is bypassed only in the random Primal quality path; at 1x the original gate remains. Increasing Ancient can therefore increase total Primal drops even at stock Primal multiplier. Pre-existing inventory is not rewritten; full source coverage and gameplay remain unverified.
 Use a disposable offline save for initial testing. The hook overflow guards do not guarantee downstream game arithmetic or save storage at extreme values.
 
 DLSS 5 is a future integration target pending suitable developer SDK and Vulkan

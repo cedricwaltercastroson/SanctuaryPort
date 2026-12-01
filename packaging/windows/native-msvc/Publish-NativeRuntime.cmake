@@ -148,7 +148,31 @@ if(DEFINED NEPHALEM_ROOT)
     foreach(name scripts assets patches)
         file(COPY "${NEPHALEM_ROOT}/${name}" DESTINATION "${support}" PATTERN "__pycache__" EXCLUDE)
     endforeach()
-    foreach(name Launch-NativeGame.py NativePkgFolder.py)
+    foreach(name Launch-NativeGame.py NativePkgFolder.py PortableData.py)
         file(COPY_FILE "${CMAKE_CURRENT_LIST_DIR}/${name}" "${support}/packaging/windows/native-msvc/${name}" ONLY_IF_DIFFERENT)
     endforeach()
+    if(CONFIG STREQUAL "Release" AND DEFINED PORTABLE_PYTHON AND NOT PORTABLE_PYTHON STREQUAL "")
+        if(NOT EXISTS "${IMPORTER}")
+            message(FATAL_ERROR "Build the native PKG importer before assembling the portable release (Rebuild-Nephalem.ps1).")
+        endif()
+        # Use only the files just validated by the PE closure, not a glob of the live folder.
+        set(portable_names)
+        foreach(source IN LISTS unique_files)
+            get_filename_component(name "${source}" NAME)
+            list(APPEND portable_names "${name}")
+        endforeach()
+        list(APPEND portable_names NephalemImporter.exe)
+        # Resolve the CRT at staging time from the actual selected MSVC toolchain.
+        # This also fixes already-generated solutions with an empty PORTABLE_CRT.
+        include("${CMAKE_CURRENT_LIST_DIR}/Resolve-PortableCRT.cmake")
+        nephalem_resolve_portable_crt("${DUMPBIN}" PORTABLE_CRT)
+        execute_process(COMMAND "${PORTABLE_PYTHON}" "${CMAKE_CURRENT_LIST_DIR}/Package-PortableRelease.py"
+            --root "${NEPHALEM_ROOT}" --publish "${PUBLISH}"
+            --output "${NEPHALEM_ROOT}/dist/NEPHALEM_v0.8.79_Windows_x64.zip"
+            --native ${portable_names} --crt ${PORTABLE_CRT}
+            RESULT_VARIABLE portable_result)
+        if(NOT "${portable_result}" STREQUAL "0")
+            message(FATAL_ERROR "Portable release assembly failed: ${portable_result}")
+        endif()
+    endif()
 endif()

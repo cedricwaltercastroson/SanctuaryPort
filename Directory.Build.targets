@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <!-- C++ MSBuild imports this automatically from the repository root.
+       Only the production packaging project owns this generated archive.
+       Never glob dist or touch the live portable directory. -->
+  <PropertyGroup>
+    <NephalemPortableReleaseZip>$(MSBuildThisFileDirectory)dist\NEPHALEM_v0.8.79_Windows_x64.zip</NephalemPortableReleaseZip>
+  </PropertyGroup>
+  <Target Name="NephalemCleanPortableRelease" BeforeTargets="Clean;CoreClean"
+          Condition="'$(MSBuildProjectName)' == 'nephalem-native-stage' And '$(MSBuildProjectExtension)' == '.vcxproj' And '$(Configuration)|$(Platform)' == 'Release|x64'">
+    <Message Text="Removing generated portable release: $(NephalemPortableReleaseZip)" Importance="high" Condition="Exists('$(NephalemPortableReleaseZip)')" />
+    <Delete Files="$(NephalemPortableReleaseZip)" TreatErrorsAsWarnings="false" />
+    <Error Condition="Exists('$(NephalemPortableReleaseZip)')" Text="Could not remove generated portable release: $(NephalemPortableReleaseZip)" />
+  </Target>
+</Project>

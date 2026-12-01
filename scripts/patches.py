@@ -49,6 +49,9 @@ NATIVE_GAMEPLAY_MODS = {
     'mod_auto_pickup': 'Cheat: Auto pickup',
     'mod_cube_materials': "Cheat: Kanai's Cube keeps materials",
     'mod_unlock_difficulties': 'Cheat: Unlock all difficulties',
+    'mod_god_mode': 'Cheat: God Mode',
+    'mod_unlimited_resources': 'Cheat: Unlimited Resources',
+    'mod_free_kadala': 'Cheat: Free Kadala Gambling',
 }
 
 
@@ -58,6 +61,8 @@ NATIVE_DAMAGE_CHOICES = {str(n): f'Cheat: Damage multiplier {n}x' for n in (2, 3
 NATIVE_REWARD_CHOICES = {'gold_multiplier': NATIVE_GOLD_CHOICES, 'damage_multiplier': NATIVE_DAMAGE_CHOICES}
 NATIVE_LOOT_CHOICES = {key: {str(n): f'Cheat: {label} multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
                        for key, label in (('legendary_multiplier', 'Legendary'), ('set_multiplier', 'Set item'))}
+NATIVE_QUALITY_CHOICES = {key: {str(n): f'Cheat: {label} multiplier {n}x' for n in (2, 3, 5, 10, 25, 50, 100, 250, 500, 1000)}
+                          for key, label in (('ancient_multiplier', 'Ancient'), ('primal_multiplier', 'Primal Ancient'))}
 NATIVE_XP_ELF_SHA256 = '6583c597564656ea4b8014cfd19d2516504894a109b517bed98794ebbbd1574b'
 
 
@@ -86,13 +91,13 @@ def set_balance_factors(names):
 def native_gameplay_patch_names():
     return (set(NATIVE_GAMEPLAY_MODS.values()) | set(NATIVE_XP_CHOICES.values())
             | set(NATIVE_GOLD_CHOICES.values()) | set(NATIVE_DAMAGE_CHOICES.values())
-            | {name for choices in NATIVE_LOOT_CHOICES.values() for name in choices.values()})
+            | {name for choices in {**NATIVE_LOOT_CHOICES, **NATIVE_QUALITY_CHOICES}.values() for name in choices.values()})
 
 
 def verify_native_gameplay(names, sfo, lan):
     if len(set(names).intersection(NATIVE_XP_CHOICES.values())) > 1:
         raise ValueError('Choose only one XP multiplier.')
-    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items():
+    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES, **NATIVE_QUALITY_CHOICES}.items():
         if len(set(names).intersection(choices.values())) > 1:
             raise ValueError(f'Choose only one {key.replace("_", " ")}.')
     if not set(names).intersection(native_gameplay_patch_names()):
@@ -111,7 +116,7 @@ def native_gameplay_names(names, ini, sfo, lan):
     xp = NATIVE_XP_CHOICES.get(ini.get('xp_multiplier', '1'))
     if xp:
         selected.append(xp)
-    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items():
+    for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES, **NATIVE_QUALITY_CHOICES}.items():
         name = choices.get(ini.get(key, '1'))
         if name:
             selected.append(name)
@@ -140,7 +145,7 @@ def verify_xp_external_writes(external, cave):
 
 
 def reward_multiplier_requests(names):
-    return {key for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES}.items()
+    return {key for key, choices in {**NATIVE_REWARD_CHOICES, **NATIVE_LOOT_CHOICES, **NATIVE_QUALITY_CHOICES}.items()
             if set(names).intersection(choices.values())}
 
 
@@ -175,7 +180,25 @@ def reward_multiplier_regions(requests, caves):
         regions.extend([(0x57f600, 0x57f680), (0x9d1ce0, 0x9d1e70), (0x9d6640, 0x9d6890)])
         if 'set_pool_a_scale' in caves:
             regions.append((caves['set_pool_a_scale'], caves['set_pool_a_scale']+64))
+    if requests.intersection(NATIVE_QUALITY_CHOICES):
+        regions.append((0x9cbea0, 0x9cc29e))
+        for name in ('ancient_scale', 'primal_scale'):
+            if name in caves:
+                regions.append((caves[name], caves[name]+48))
     return regions
+
+
+def quality_stub(key, n, cave):
+    # Both sites load a stock probability from the same stack slot. Do not
+    # scale zero, negative or unordered values; retain valid item/player checks.
+    site, load, compare, mul, clamp = {
+        'ancient_multiplier': (0x9cc086, 'c5fa1045dc', 'c5f82e05', 'c5fa5905', 'c5fa5d05'),
+        'primal_multiplier': (0x9cc186, 'c5fa104ddc', 'c5f82e0d', 'c5f2590d', 'c5f25d0d'),
+    }[key]
+    return (bytes.fromhex(load+compare) + struct.pack('<i', 44-13) + b'\x76\x10' +
+            bytes.fromhex(mul) + struct.pack('<i', 36-23) +
+            bytes.fromhex(clamp) + struct.pack('<i', 40-31) + b'\xe9' +
+            struct.pack('<i', site+5-(cave+36)) + struct.pack('<fff', float(n),1.,0.))
 
 
 def verify_reward_external_writes(requests, external, caves):
@@ -235,9 +258,141 @@ def verify_reward_multiplier_writes(requests, writes, caves, names=()):
             stub += original + b'\xe9'
             stub += struct.pack('<i', site+len(original)-(cave+len(stub)+4)) + data
             expected.extend(((site, b'\xe9'+struct.pack('<i', cave-site-5)+b'\x90'*(len(original)-5)), (cave, stub)))
+    for key, site, cname in (('ancient_multiplier',0x9cc086,'ancient_scale'),
+                             ('primal_multiplier',0x9cc186,'primal_scale')):
+        if key not in requests:
+            continue
+        selected = [int(n) for n, name in NATIVE_QUALITY_CHOICES[key].items() if name in names]
+        cave = caves.get(cname)
+        if len(selected) != 1 or cave is None:
+            raise ValueError('Quality multiplier: signature, cave or selection unavailable.')
+        expected.extend(((site, b'\xe9'+struct.pack('<i',cave-site-5)),
+                         (cave, quality_stub(key, selected[0], cave))))
+    if 'primal_multiplier' in requests:
+        # Skip only the progression threshold branch in the native random Primal path.
+        expected.append((0x9cc168, b'\x90\x90'))
     if not all(item in writes for item in expected):
-        raise ValueError('Reward/loot multiplier: unexpected redirect or cave body.')
+        raise ValueError('Reward/loot multiplier: unexpected redirect, eligibility branch or cave body.')
+    if GOD_MODE in names:
+        verify_god_writes(writes, caves)
+        cave = caves['god_combat_guard']
+        expected.extend(god_expected_writes(cave))
+    expected.extend(resource_kadala_expected(names, caves))
     verify_reward_external_writes(requests, [item for item in writes if item not in expected], caves)
+
+
+GOD_MODE = NATIVE_GAMEPLAY_MODS['mod_god_mode']
+GOD_ATTR_ENTRY = 0x4e8990
+GOD_HEALTH_ENTRY = 0x4f4730
+
+
+def verify_god_elf(names, elf, native):
+    if GOD_MODE not in names:
+        return
+    if not native:
+        raise ValueError('God Mode requires the native NEPHALEM launcher.')
+    if hashlib.sha256(elf).hexdigest() != NATIVE_XP_ELF_SHA256:
+        raise ValueError('God Mode: executable fingerprint mismatch. Disable God Mode and retry.')
+
+
+def god_stub(cave):
+    # Shared clamp helper: actor ID -> native ActorGetPlayerIndex; max HP is
+    # the actual float attribute 0x7c. Preserve RDI/RSI/RDX and original float
+    # when the actor is not a live player or max HP is not finite and positive.
+    # The two entry trampolines replay whole displaced prologues (six bytes).
+    body = bytearray.fromhex('81fe73f0ffff750d4883ec08e8270000004883c408554889e54157e9000000004883ec08e80f0000004883c408554889e54157e9000000008b875001000085c07e4e3d0000807f73475756524883ec10c5fa1104248b3fe80000000083f8037723488b7c2420be7cf0ffffe800000000c5f97ec085c07e0c3d0000807f7305c5fa110424c5fa1004244883c4105a5e5fc3')
+    for offset, target in ((0x1c, 0x4e8996), (0x34, 0x4f4736),
+                           (0x58, 0xa8b4f0), (0x6c, 0x4e8940)):
+        struct.pack_into('<i', body, offset, target-(cave+offset+4))
+    return bytes(body)
+
+
+def god_expected_writes(cave):
+    return [(GOD_ATTR_ENTRY, b'\xe9'+struct.pack('<i', cave-GOD_ATTR_ENTRY-5)+b'\x90'),
+            (GOD_HEALTH_ENTRY, b'\xe9'+struct.pack('<i', cave+32-GOD_HEALTH_ENTRY-5)+b'\x90'),
+            (cave, god_stub(cave))]
+
+
+def verify_god_conflicts(writes, cave):
+    regions = [(0x4e8990, 0x4e8a03), (0x4f4730, 0x4f482f),
+               (0xa8b4f0, 0xa8b590), (0x5b1190, 0x5b127f),
+               (0x4e8940, 0x4e894c), (0x76ca70, 0x76caf0)]
+    if cave is not None:
+        regions.append((cave, cave+160))
+    if any(offset < end and start < offset+len(data)
+           for offset, data in writes for start, end in regions):
+        raise ValueError('God Mode conflicts with another patch; disable the conflicting patch.')
+
+
+def verify_god_writes(writes, caves):
+    cave = caves.get('god_combat_guard')
+    if cave is None:
+        raise ValueError('God Mode: signature or cave unavailable.')
+    expected = god_expected_writes(cave)
+    if not all(item in writes for item in expected):
+        raise ValueError('God Mode: unexpected redirect or cave body.')
+    verify_god_conflicts([item for item in writes if item not in expected], cave)
+
+
+RESOURCE_MODE = NATIVE_GAMEPLAY_MODS['mod_unlimited_resources']
+KADALA_MODE = NATIVE_GAMEPLAY_MODS['mod_free_kadala']
+RESOURCE_OPERAND = 0x4f4d01
+KADALA_PRICE = 0x5830d5
+
+
+def verify_resource_kadala_elf(names, elf, native):
+    if not set(names).intersection((RESOURCE_MODE, KADALA_MODE)):
+        return
+    if not native or hashlib.sha256(elf).hexdigest() != NATIVE_XP_ELF_SHA256:
+        raise ValueError('Resource/Kadala mods require the exact audited native executable.')
+
+
+def resource_stub(cave):
+    body = bytearray.fromhex('4181ff96000000756383fb08775e8b875001000085c07e543d0000807f734d5756524883ec10c5fa1104248b3fe80000000083f803772989dec1e60c81ce99000000488b7c2420e800000000c5f97ec085c07e0c3d0000807f7305c5fa110424c5fa1004244883c4105a5e5fe900000000')
+    for offset, target in ((0x2e, 0xa8b4f0), (0x48, 0x4e8940), (0x6d, 0x4e8990)):
+        struct.pack_into('<i', body, offset, target-(cave+offset+4))
+    return bytes(body)
+
+
+def resource_kadala_expected(names, caves):
+    expected = []
+    if RESOURCE_MODE in names:
+        cave = caves.get('resource_lock')
+        if cave is None:
+            raise ValueError('Unlimited Resources: signature or cave unavailable.')
+        expected.extend(((RESOURCE_OPERAND, struct.pack('<i', cave-RESOURCE_OPERAND-4)),
+                         (cave, resource_stub(cave))))
+    if KADALA_MODE in names:
+        expected.append((KADALA_PRICE, bytes.fromhex('31db90')))
+    return expected
+
+
+def verify_resource_kadala_conflicts(names, writes, caves):
+    regions = []
+    if RESOURCE_MODE in names:
+        regions.extend(((0x4f4ad0, 0x4f4da6), (0x4e8940, 0x4e894c),
+                        (0x4e8990, 0x4e8a03), (0xa8b4f0, 0xa8b590),
+                        (0x5b1190, 0x5b127f), (0x767530, 0x767538)))
+        cave = caves.get('resource_lock')
+        if cave is not None:
+            regions.append((cave, cave+128))
+    if KADALA_MODE in names:
+        regions.extend(((0x583010, 0x5838af), (0x45b5f5, 0x45b625),
+                        (0x515846, 0x515869), (0x515a6f, 0x515aab),
+                        (0x4fa140, 0x4fa160)))
+    if any(offset < end and start < offset+len(data)
+           for offset, data in writes for start, end in regions):
+        raise ValueError('Resource/Kadala mods conflict with another patch.')
+
+
+def verify_resource_kadala_writes(names, writes, caves):
+    expected = resource_kadala_expected(names, caves)
+    if not all(item in writes for item in expected):
+        raise ValueError('Resource/Kadala mods: unexpected or missing writes.')
+    # The approved God Mode writer redirect is intentionally compatible: its
+    # non-health path replays the native setter without changing resource values.
+    allowed = expected + (god_expected_writes(caves['god_combat_guard']) if GOD_MODE in names else [])
+    verify_resource_kadala_conflicts(names, [item for item in writes if item not in allowed], caves)
 
 
 def game_app_version(game):
@@ -1023,6 +1178,8 @@ def main():
     try:
         verify_xp_elf(names, elf, native)
         verify_reward_multiplier_elf(reward_requests, elf, native)
+        verify_god_elf(names, elf, native)
+        verify_resource_kadala_elf(names, elf, native)
         writes=compile_patches(xml,names,None,segments,eboot_image(elf),skipped,cave_regions(elf),caves=caves,params=params)
         if xp_requested:
             cave = caves.get('xp_award_scale')
@@ -1044,6 +1201,9 @@ def main():
                      if (at, data) not in edges.items() and (at, data) != (cave, stubs[0])]
             verify_xp_external_writes(other, cave)
         verify_reward_multiplier_writes(reward_requests, writes, caves, names)
+        if GOD_MODE in names:
+            verify_god_writes(writes, caves)
+        verify_resource_kadala_writes(names, writes, caves)
     except ValueError as error:
         sys.exit(f'Patches: {error}')
     for name,reason in skipped.items():
@@ -1063,6 +1223,9 @@ def main():
                 sys.exit(f'Patches: {error}')
         try:
             verify_reward_external_writes(reward_requests, external_writes, caves)
+            if GOD_MODE in names:
+                verify_god_conflicts(external_writes, caves.get('god_combat_guard'))
+            verify_resource_kadala_conflicts(names, external_writes, caves)
         except ValueError as error:
             sys.exit(f'Patches: {error}')
         writes+=external_writes

@@ -10,14 +10,14 @@ static Level threshold() {
     static const Level level = [] {
         const char* v = std::getenv("SANCTUARY_GPU_LOG");
         if (!v) return Level::warn;
-        static const char* names[] = {"trace", "debug", "info", "warning", "error", "critical"};
-        for (int i = 0; i < 6; ++i)
+        static const char* names[] = {"trace", "debug", "info", "warning", "error", "critical", "off"};
+        for (int i = 0; i < 7; ++i)
             if (!std::strcmp(v, names[i])) return Level(i);
         return Level::warn;
     }();
     return level;
 }
-bool ShouldLog(Level level) { return level >= threshold(); }
+bool ShouldLog(Level level) { return level < Level::off && level >= threshold(); }
 void Write(std::string_view log_class, Level level, const char* file, int line, const char* function,
            std::string&& message) {
     static std::mutex mutex;

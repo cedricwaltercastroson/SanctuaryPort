@@ -21,10 +21,11 @@
 #include "NephalemGameSettings.h"
 #include "NephalemSliderVisual.h"
 #include "NephalemPython.h"
+#include <cwctype>
 namespace fs = std::filesystem;
 static fs::path exeDir, root, logPath;
 static HWND folderEdit, play, status, modeBox, presetBox,
-    controllerBox, visibilityBox, restoreBox, errorsBox, heading, subtitle;
+    controllerBox, visibilityBox, restoreBox, errorsBox, logModeBox, heading, subtitle, gameReadiness;
 static std::array<HWND,Nephalem::count> bindingEdits{};
 static constexpr int pageCount=7;
 static constexpr int navBaseId=600, exitId=607, bannerResourceId=101;
@@ -51,7 +52,7 @@ static Nephalem::Settings settings=Nephalem::defaults();
 static fs::path configPath;
 static constexpr UINT_PTR pollId=1, saveTimerId=2, gameRefreshId=3;
 static constexpr int playId=101, logId=102, browseId=103, presetId=104, resetId=105,
-    captureId=200;
+    openLocalId=106, captureId=200;
 static bool updatingControls=true, dirty=false;
 // Reaper of Souls-inspired palette; preserve contrast for dense settings pages.
 static constexpr COLORREF bg=RGB(13,19,20), panel=RGB(23,33,33), field=RGB(29,39,39),
@@ -88,6 +89,8 @@ static bool support(const fs::path& p) {
 static fs::path python() {
     auto bundled=exeDir/L"python/python.exe";
     if(fs::is_regular_file(bundled)) return bundled;
+    // Distributed builds must not depend on the developer's absolute Python path or PATH.
+    if(root==exeDir || root==exeDir/L"Support") return {};
     fs::path configured=NEPHALEM_BUILD_PYTHON;
     if(fs::is_regular_file(configured)) return configured;
     // Search the explicit PATH, not the current working directory.
@@ -101,6 +104,56 @@ static fs::path python() {
         if(result.wstring().find(L"WindowsApps")==std::wstring::npos) return result;
     }
     return {};
+}
+static bool gameFilesPresent(const fs::path& p) {
+    std::error_code ec;
+    if(fs::is_regular_file(p/L"eboot.bin",ec)) return true;
+    if(!fs::is_directory(p,ec)) return false;
+    for(fs::directory_iterator it(p,ec), end; !ec && it!=end; it.increment(ec)) {
+        auto ext=it->path().extension().wstring();
+        for(auto& c:ext) c=static_cast<wchar_t>(std::towlower(c));
+        std::error_code fileError;
+        if(ext==L".pkg" && it->is_regular_file(fileError)) return true;
+    }
+    return false;
+}
+static bool cachedImportPresent(const fs::path& imports) {
+    std::error_code ec;
+    for(fs::directory_iterator it(imports,ec), end; !ec && it!=end; it.increment(ec)) {
+        std::error_code check;
+        if(fs::is_regular_file(it->path()/L"complete.json",check) &&
+           gameFilesPresent(it->path()/L"CUSA00242")) return true;
+    }
+    return false;
+}
+static void refreshReadiness() {
+    if(!gameReadiness || job) return;
+    const auto selected=windowText(folderEdit);
+    fs::path found;
+    if(!selected.empty()) {
+        auto p=fs::path(selected);
+        if(p.is_relative()) p=exeDir/p;
+        if(gameFilesPresent(p)) found=p;
+    } else {
+        for(const auto& p: {exeDir/L"Game/CUSA00242",exeDir/L"Game",exeDir/L"CUSA00242",exeDir}) {
+            if(gameFilesPresent(p)) { found=p; break; }
+        }
+        if(found.empty() && cachedImportPresent(exeDir/L"Game/Imports")) {
+            SetWindowTextW(gameReadiness,L"Local import detected. Play checks completion, game version and executable.");
+            return;
+        }
+        if(found.empty() && (cachedImportPresent(root/L"out/native-pkg/imports") ||
+                             cachedImportPresent(exeDir/L"out/native-pkg/imports"))) {
+            SetWindowTextW(gameReadiness,L"Legacy import detected. Play validates and migrates it locally.");
+            return;
+        }
+        if(found.empty() && root!=exeDir && root!=exeDir/L"Support") {
+            for(const auto& p: {root/L"CUSA00242",root.parent_path()/L"CUSA00242"})
+                if(gameFilesPresent(p)) { found=p; break; }
+        }
+    }
+    if(found.empty()) SetWindowTextW(gameReadiness,L"Game not detected. Drop CUSA00242 beside Launcher.exe (or in Game). Select Play to validate.");
+    else SetWindowTextW(gameReadiness,L"Game files detected. Play verifies the title, update, executable and local cache.");
 }
 static std::wstring wide(const std::string& s) { return {s.begin(),s.end()}; }
 static std::string ascii(HWND w) {
@@ -119,13 +172,13 @@ static void setControls(const Nephalem::Settings& s) {
     const bool previous=updatingControls; updatingControls=true;
     select(modeBox,s.mode==3?1:0); check(controllerBox,s.controller);
     for(size_t i=0;i<Nephalem::count;++i) SetWindowTextW(bindingEdits[i],wide(s.map[i]).c_str());
-    select(visibilityBox,s.visibility); check(restoreBox,s.restore); check(errorsBox,s.errors);
+    select(visibilityBox,s.visibility); check(restoreBox,s.restore); check(errorsBox,s.errors); check(logModeBox,s.logMode);
     updatingControls=previous;
 }
 static Nephalem::Settings readControls() {
     auto s=settings;
     s.mode=selected(modeBox)==1?3:1; s.controller=checked(controllerBox);
-    s.visibility=selected(visibilityBox); s.restore=checked(restoreBox); s.errors=checked(errorsBox);
+    s.visibility=selected(visibilityBox); s.restore=checked(restoreBox); s.errors=checked(errorsBox); s.logMode=checked(logModeBox);
     for(size_t i=0;i<Nephalem::count;++i) s.map[i]=ascii(bindingEdits[i]);
     Nephalem::keymap(s); return s;
 }
@@ -186,7 +239,7 @@ static void start(HWND wnd) {
         saveSettings();
         saveGameSettings();
         auto py=python();
-        if(py.empty()) throw std::runtime_error("Python 3 is required by the current preparation pipeline.");
+        if(py.empty()) throw std::runtime_error("Missing local python/python.exe. Use a complete portable NEPHALEM distribution (developer builds may use installed Python).");
         auto runtime=exeDir/L"NephalemRuntime.exe";
         if(!fs::is_regular_file(runtime)) throw std::runtime_error("Build the complete Release solution, then open x64/Release/Launcher.exe.");
         {
@@ -198,11 +251,15 @@ static void start(HWND wnd) {
         }
         std::vector<wchar_t> text((size_t)GetWindowTextLengthW(folderEdit)+1);
         GetWindowTextW(folderEdit,text.data(),(int)text.size());
-        std::wstring cmd=quote(py.wstring())+L" -u "+quote((root/L"packaging/windows/native-msvc/Launch-NativeGame.py").wstring())+
+        std::wstring cmd=quote(py.wstring())+L" -X utf8 -u "+quote((root/L"packaging/windows/native-msvc/Launch-NativeGame.py").wstring())+
             L" --noninteractive --probe "+quote(runtime.wstring());
         cmd+=L" --key-map "+quote(wide(Nephalem::keymap(settings)));
         if(!settings.controller) cmd+=L" --disable-controller";
         if(settings.mode==3) cmd+=L" --controller-only";
+        if(settings.logMode) {
+            cmd+=L" --log-mode";
+            fs::create_directories(logPath.parent_path());
+        }
         {
             // EnumDisplaySettings returns physical pixels, independent of DPI virtualization.
             // A null device name selects the primary desktop, also used by the runtime.
@@ -210,18 +267,19 @@ static void start(HWND wnd) {
             if(EnumDisplaySettingsW(nullptr,ENUM_CURRENT_SETTINGS,&desktop) && desktop.dmPelsWidth && desktop.dmPelsHeight)
                 cmd+=L" --display-size "+std::to_wstring(desktop.dmPelsWidth)+L"x"+std::to_wstring(desktop.dmPelsHeight);
         }
-        if(text[0]) cmd+=L" "+quote(text.data());
+        if(text[0]) { auto selected=fs::path(text.data()); if(selected.is_relative()) selected=exeDir/selected; cmd+=L" "+quote(selected.wstring()); }
         HANDLE launchJob=CreateJobObjectW(nullptr,nullptr);
         if(!launchJob) throw std::runtime_error("Cannot create game process monitor.");
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
-        HANDLE log=CreateFileW(logPath.c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if(log==INVALID_HANDLE_VALUE) { CloseHandle(launchJob); throw std::runtime_error("Cannot create Nephalem-launch.log."); }
+        HANDLE log=CreateFileW(settings.logMode?logPath.c_str():L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,
+                               settings.logMode?CREATE_ALWAYS:OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(log==INVALID_HANDLE_VALUE) { CloseHandle(launchJob); throw std::runtime_error(settings.logMode?"Cannot create Nephalem-launch.log.":"Cannot open NUL output."); }
         HANDLE input=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(input==INVALID_HANDLE_VALUE) { CloseHandle(log); CloseHandle(launchJob); throw std::runtime_error("Cannot open NUL input."); }
         STARTUPINFOW si{}; si.cb=sizeof(si); si.dwFlags=STARTF_USESTDHANDLES;
         si.hStdInput=input; si.hStdOutput=log; si.hStdError=log;
         PROCESS_INFORMATION pi{};
-        BOOL ok=CreateProcessW(py.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,nullptr,root.c_str(),&si,&pi);
+        BOOL ok=CreateProcessW(py.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,nullptr,exeDir.c_str(),&si,&pi);
         CloseHandle(log); CloseHandle(input);
         if(!ok) { CloseHandle(launchJob); throw std::runtime_error("Failed to start Python preparation process."); }
         if(!AssignProcessToJobObject(launchJob,pi.hProcess) || ResumeThread(pi.hThread)==(DWORD)-1) {
@@ -413,7 +471,7 @@ static HWND combo(int page,HWND wnd,int x,int y,int w,std::initializer_list<LPCW
 // The native preparation pipeline deliberately discards inherited SANCTUARY_* variables.
 // Match run.py's root path and its legacy gow3.ini migration rather than creating a second store.
 static fs::path gameSettingsPath() {
-    auto current=root/L"sanctuary.ini", legacy=root/L"gow3.ini";
+    auto current=exeDir/L"sanctuary.ini", legacy=exeDir/L"gow3.ini";
     return !fs::exists(current) && fs::is_regular_file(legacy)?legacy:current;
 }
 static std::string readGameFile(const fs::path& path) {
@@ -525,20 +583,19 @@ static void createGamePages(HWND wnd) {
     const wchar_t* descriptions[]={L"Automatic resolution and aspect. Colour: 100% is neutral (SDR). GTAO may cause visual artefacts.",
         L"Game and performance settings. Apply saves changes; Play applies them on next launch.",
         L"Configure the in-game performance HUD; the F8 control legend is independent.",
-        L"Optional offline mods for CUSA00242 update 1.47. All are off by default; multipliers are experimental."};
+        L"Optional offline mods for CUSA00242 update 1.47. All are off by default; God Mode, resources, Kadala and multipliers are experimental."};
     int rows[pageCount]{};
     for(int page=3;page<pageCount;++page) {
         add(page,wnd,L"STATIC",descriptions[page-3],0,20,66,820,24);
-        add(page,wnd,L"BUTTON",L"Apply settings",WS_TABSTOP,20,472,155,32,applyGameId);
-        add(page,wnd,L"BUTTON",L"Revert unsaved",WS_TABSTOP,185,472,155,32,reloadGameId);
-        add(page,wnd,L"BUTTON",L"Reset tab defaults",WS_TABSTOP,350,472,155,32,resetGameId);
-        add(page,wnd,L"BUTTON",L"Reset all defaults",WS_TABSTOP,515,472,175,32,resetAllGameId);
-        add(page,wnd,L"STATIC",L"Reset stages defaults; Apply saves. Play also saves staged changes.",0,20,442,820,23);
+        add(page,wnd,L"BUTTON",L"Apply settings",WS_TABSTOP,20,page==6?480:472,155,32,applyGameId);
+        add(page,wnd,L"BUTTON",L"Revert unsaved",WS_TABSTOP,185,page==6?480:472,155,32,reloadGameId);
+        add(page,wnd,L"BUTTON",L"Reset tab defaults",WS_TABSTOP,350,page==6?480:472,155,32,resetGameId);
+        add(page,wnd,L"BUTTON",L"Reset all defaults",WS_TABSTOP,515,page==6?480:472,175,32,resetAllGameId);
+        add(page,wnd,L"STATIC",L"Reset stages defaults; Apply saves. Play also saves staged changes.",0,20,page==6?518:442,820,23);
     }
-    add(6,wnd,L"STATIC",L"Pickup excludes items you drop yourself. Cube recipes still consume input items. Loot multipliers are experimental; set weight covers pool A only.",0,20,351,820,42);
-    add(6,wnd,L"STATIC",L"Mods apply at launch. Back up saves before use; earned progress and items may persist after disabling.",0,20,397,820,40);
+    add(6,wnd,L"STATIC",L"Pickup excludes your own drops; Cube recipes consume inputs; set weight covers pool A only. Back up saves: earned progress may persist after disabling.",0,20,438,820,40);
     for(const auto& opt:NephalemGame::options) {
-        const int row=rows[opt.page]++, y=97+row*28;
+        const int row=rows[opt.page]++, y=97+row*(opt.page==6?24:28);
         add(opt.page,wnd,L"STATIC",opt.label,0,20,y+3,410,23);
         HWND edit=nullptr;
         HWND valueLabel=nullptr;
@@ -605,11 +662,15 @@ static void pollGame(HWND wnd) {
     try { loadGameSettings(); }
     catch(const std::exception& e) { MessageBoxA(wnd,e.what(),"NEPHALEM",MB_OK|MB_ICONWARNING); }
     const bool failed=childCode!=0 || gameFailed || !gameSeen;
-    SetWindowTextW(status,failed?L"Game did not complete normally. See View log.":L"Game closed normally.");
+    SetWindowTextW(status,failed?(settings.logMode?L"Game did not complete normally. See View log.":L"Game did not complete normally. Enable Log Mode to diagnose."):L"Game closed normally.");
     const auto action=Nephalem::endAction(settings,failed,changedVisibility);
     if(action==Nephalem::EndAction::Restore) { ShowWindow(wnd,SW_RESTORE); SetForegroundWindow(wnd); }
     else if(action==Nephalem::EndAction::Close) { DestroyWindow(wnd); return; } // do not strand a hidden launcher
-    if(failed && settings.errors) MessageBoxW(wnd,L"Game launch or execution failed. Use View log for details.",L"NEPHALEM",MB_OK|MB_ICONWARNING);
+    if(failed && settings.errors) {
+        const std::wstring message=L"Game launch or execution failed (preparation exit code "+std::to_wstring(childCode)+L"). "+
+            (settings.logMode?L"Use View log for details.":L"Enable Log Mode in Settings and retry to record diagnostics.");
+        MessageBoxW(wnd,message.c_str(),L"NEPHALEM",MB_OK|MB_ICONWARNING);
+    }
 }
 static std::string keyName(WPARAM key,LPARAM lp) {
     if((key>='A' && key<='Z') || (key>='0' && key<='9')) return std::string(1,(char)key);
@@ -660,10 +721,13 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         SendMessageW(heading,WM_SETFONT,(WPARAM)titleFont,TRUE);
         subtitle=add(0,wnd,L"STATIC",L"DIABLO III  |  REAPER OF SOULS  |  2.7.7  |  CUSA00242",SS_CENTER,20,110,820,24);
         SendMessageW(subtitle,WM_SETFONT,(WPARAM)subtitleFont,TRUE);
-        add(0,wnd,L"STATIC",L"Game directory (leave blank for automatic detection)",0,20,158,820,22);
+        add(0,wnd,L"STATIC",L"Game directory (drop CUSA00242 beside Launcher.exe or leave blank for detection)",0,20,158,820,22);
         folderEdit=add(0,wnd,L"EDIT",L"",WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,20,183,705,29);
         SendMessageW(folderEdit,EM_SETCUEBANNER,TRUE,(LPARAM)L"Automatic detection");
         add(0,wnd,L"BUTTON",L"Browse...",WS_TABSTOP,735,183,105,29,browseId);
+        gameReadiness=add(0,wnd,L"STATIC",L"Checking local game files...",0,20,224,820,38);
+        add(0,wnd,L"STATIC",L"Local saves: UserData  |  Imports: Game/Imports  |  Cache: Cache",0,20,264,660,24);
+        add(0,wnd,L"BUTTON",L"Open folder",WS_TABSTOP,735,260,105,28,openLocalId);
         // Play and log are global, so the player can launch from any settings page.
         play=control(wnd,L"BUTTON",L"PLAY DIABLO III",WS_TABSTOP,802,663,218,38,playId);
         control(wnd,L"BUTTON",L"View log",WS_TABSTOP,670,663,122,38,logId);
@@ -688,12 +752,14 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         visibilityBox=combo(2,wnd,20,122,275,{L"Hide launcher (default)",L"Minimize to taskbar",L"Keep launcher visible"});
         restoreBox=add(2,wnd,L"BUTTON",L"Restore launcher when game exits",BS_AUTOCHECKBOX|WS_TABSTOP,20,165,400,26);
         errorsBox=add(2,wnd,L"BUTTON",L"Display game crash notifications",BS_AUTOCHECKBOX|WS_TABSTOP,20,200,400,26);
-        add(2,wnd,L"STATIC",L"Automatic primary display aspect matching: always on",0,20,235,620,26);
-        add(2,wnd,L"STATIC",L"Matches game rendering on next launch. Uses the existing render pixel budget; fullscreen fills the matching display.",0,20,267,820,40);
-        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.70  |  Ready. Existing saves are preserved.",0,22,665,636,38);
+        logModeBox=add(2,wnd,L"BUTTON",L"Enable Log Mode (diagnostics; default off)",BS_AUTOCHECKBOX|WS_TABSTOP,20,235,600,26);
+        add(2,wnd,L"STATIC",L"Log Mode takes effect on the next launch. Disabled for normal play.",0,20,265,820,24);
+        add(2,wnd,L"STATIC",L"Automatic primary display aspect matching: always on",0,20,302,620,26);
+        add(2,wnd,L"STATIC",L"Matches game rendering on next launch. Uses the existing render pixel budget; fullscreen fills the matching display.",0,20,334,820,40);
+        status=control(wnd,L"STATIC",L"NEPHALEM v0.8.79  |  Local game and user data.",0,22,665,636,38);
         try { createGamePages(wnd); }
         catch(const std::exception& e) { MessageBoxA(wnd,e.what(),"NEPHALEM",MB_OK|MB_ICONERROR); return -1; }
-        setControls(settings); setPage(0); updatingControls=false;
+        setControls(settings); setPage(0); updatingControls=false; refreshReadiness();
         SetTimer(wnd,gameRefreshId,1000,nullptr);
         return 0;
     }
@@ -703,6 +769,8 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(code==BN_CLICKED && id>=navBaseId && id<navBaseId+pageCount) { setPage(id-navBaseId); return 0; }
         if(code==BN_CLICKED && id==exitId) { SendMessageW(wnd,WM_CLOSE,0,0); return 0; }
         if(id==playId && code==BN_CLICKED) start(wnd);
+        if(id==openLocalId && code==BN_CLICKED) ShellExecuteW(wnd,L"open",exeDir.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        if(sender==folderEdit && code==EN_CHANGE) refreshReadiness();
         if(!job && code==BN_CLICKED && (id==applyGameId || id==reloadGameId || id==resetGameId || id==resetAllGameId)) {
             try {
                 if(id==applyGameId) { saveGameSettings(); SetWindowTextW(status,L"Game settings saved; effective on next launch."); }
@@ -724,12 +792,12 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(id==browseId && code==BN_CLICKED && !job) browse(wnd);
         if(sender && ((code==EN_CHANGE && std::find(bindingEdits.begin(),bindingEdits.end(),sender)!=bindingEdits.end()) ||
             (code==CBN_SELCHANGE && (sender==modeBox || sender==visibilityBox)) ||
-            (code==BN_CLICKED && (sender==controllerBox || sender==restoreBox || sender==errorsBox)))) queueSave();
+            (code==BN_CLICKED && (sender==controllerBox || sender==restoreBox || sender==errorsBox || sender==logModeBox)))) queueSave();
         if((id==presetId || id==resetId) && !job) {
             int choice=id==resetId?0:selected(presetBox);
             if(choice>=0 && choice<2) {
                 auto fresh=Nephalem::defaults(choice==1?3:1);
-                fresh.visibility=selected(visibilityBox); fresh.restore=checked(restoreBox); fresh.errors=checked(errorsBox);
+                fresh.visibility=selected(visibilityBox); fresh.restore=checked(restoreBox); fresh.errors=checked(errorsBox); fresh.logMode=checked(logModeBox);
                 setControls(fresh); queueSave(); flushSettings();
             }
         }
@@ -738,8 +806,10 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
         }
         if(id==logId && code==BN_CLICKED) {
             std::error_code ec;
-            if(fs::is_regular_file(logPath,ec)) ShellExecuteW(wnd,L"open",L"notepad.exe",quote(logPath.wstring()).c_str(),nullptr,SW_SHOWNORMAL);
-            else MessageBoxW(wnd,L"No launch log yet.",L"NEPHALEM",MB_OK);
+            if(fs::is_regular_file(logPath,ec)) {
+                if(!checked(logModeBox) && MessageBoxW(wnd,L"Log Mode is off. Open the last recorded log?",L"NEPHALEM",MB_YESNO|MB_DEFBUTTON2)!=IDYES) return 0;
+                ShellExecuteW(wnd,L"open",L"notepad.exe",quote(logPath.wstring()).c_str(),nullptr,SW_SHOWNORMAL);
+            } else MessageBoxW(wnd,L"No launch log recorded. Enable Log Mode in Settings before launching.",L"NEPHALEM",MB_OK);
         } return 0;
     }
     case WM_HSCROLL: {
@@ -781,6 +851,7 @@ static LRESULT CALLBACK windowProc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_TIMER:
         if(wp==gameRefreshId) {
             if(!job) {
+                refreshReadiness();
                 try { refreshGameSettings(); }
                 catch(const std::exception& e) { SetWindowTextW(status,(L"INI refresh failed: "+wide(e.what())).c_str()); }
             }
@@ -813,9 +884,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         const bool devLayout=exeDir.filename()==L"Release" && exeDir.parent_path().filename()==L"x64";
         root=devLayout && support(dev)?dev:support(exeDir)?exeDir:exeDir/L"Support";
         if(!support(root)) throw std::runtime_error("Missing NEPHALEM preparation files. Keep the Support folder beside Launcher.exe.");
-        logPath=exeDir/L"Nephalem-launch.log";
+        logPath=exeDir/L"Logs/Nephalem-launch.log";
         HANDLE single=CreateMutexW(nullptr,FALSE,L"Local\\Nephalem-Launcher-v0818");
         if(!single || GetLastError()==ERROR_ALREADY_EXISTS) { if(single) CloseHandle(single); return 1; }
+        // Copy legacy settings only when no local configuration exists. Never overwrite either.
+        if(!fs::exists(exeDir/L"sanctuary.ini") && !fs::exists(exeDir/L"gow3.ini")) {
+            for(const auto& source: {root/L"sanctuary.ini",root/L"gow3.ini",exeDir/L"Support/sanctuary.ini",exeDir/L"Support/gow3.ini"}) {
+                if(fs::is_regular_file(source)) { fs::copy_file(source,exeDir/L"sanctuary.ini"); break; }
+            }
+        }
         configPath=exeDir/L"Config/Controls.ini";
         if(fs::exists(configPath)) {
             try { std::ifstream in(configPath); if(!in) throw std::runtime_error("Cannot read Controls.ini"); settings=Nephalem::parse(in); }
@@ -840,7 +917,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show) {
         if(!RegisterClassExW(&wc)) return 1;
         constexpr DWORD windowStyle=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
         RECT bounds{0,0,clientWidth,clientHeight}; AdjustWindowRectEx(&bounds,windowStyle,FALSE,0);
-        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.70",windowStyle,
+        HWND wnd=CreateWindowW(wc.lpszClassName,L"NEPHALEM Launcher | v0.8.79",windowStyle,
             CW_USEDEFAULT,CW_USEDEFAULT,bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
         if(!wnd) return 1;
         const BOOL dark=TRUE; DwmSetWindowAttribute(wnd,20,&dark,sizeof(dark));

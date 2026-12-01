@@ -47,3 +47,13 @@ launcher-rust/snapshots/
 /CMakeUserPresets.json
 
 /BuildErrors.log
+
+# Portable game and personal data (never publish)
+/Game/
+/UserData/
+/Cache/
+/Logs/
+/Support/
+/python/
+/CUSA00242-UPDATE/
+/addcont/

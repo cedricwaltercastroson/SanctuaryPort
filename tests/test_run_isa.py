@@ -79,6 +79,14 @@ class PrimaryDisplayTests(unittest.TestCase):
 
 
 class AutomaticResolutionVerificationTests(unittest.TestCase):
+    def test_disabled_log_preserves_resolution_verification(self):
+        with patch('builtins.print'):
+            run.display_matching_log(None, 'quiet start', reset=True)
+            run.verify_automatic_resolution(None, 'native', [], {})
+            with self.assertRaises(SystemExit) as error:
+                run.verify_automatic_resolution(None, '2150x900', [], {'Resolution Patch': 'signature mismatch'})
+            self.assertEqual(error.exception.code, 1)
+
     def test_log_and_require_guest_patch_on_every_launch(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / 'display_matching.log'
